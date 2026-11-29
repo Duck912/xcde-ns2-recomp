@@ -41,9 +41,9 @@ EXE = "xcde.exe"
 
 # The prebuilt NVN-HLE library this checkout links against (docs/RELEASE-PLAN.md). XCDE_NVNHLE_DIST (a folder with
 # lib/n2den_nvnhle_bundle.lib and include/nvnhle/embed.h) wins over the download, for a library built locally.
-NVNHLE_VERSION = "0.5.0"                # the library zip attached to this repository's v0.1.3 release (source beside it)
-NVNHLE_URL = "https://github.com/Duck912/xcde-ns2-recomp/releases/download/v0.1.3/n2den-nvnhle-0.5.0-windows-x64.zip"
-NVNHLE_SHA256 = "937c5e9b96810d4295e5d0104c950b8c59a08ca28923e085e0b6c8ab1973f64a"
+NVNHLE_VERSION = "0.5.1"                # fixed: later NVN-HLE builds keep 0.5.1 and replace the zip; only the SHA-256 changes
+NVNHLE_URL = "https://github.com/Duck912/kar-ns2-recomp/releases/download/nvnhle-0.5.1/n2den-nvnhle-0.5.1-windows-x64.zip"
+NVNHLE_SHA256 = "c18c37c9f1c6315010a9a08e3c841db66ab7ab345ffc740f836442a13d0030bd"
 
 # The compiler a release package recompiles the dump with. Not shipped in the package (it would be 360 of its 420 MB):
 # the first setup downloads it from ziglang.org and checks it against the SHA-256 ziglang.org publishes.

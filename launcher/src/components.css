@@ -287,3 +287,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .files-title .btn { margin-left: auto; }
 .tile.compact .wrap { white-space: normal; }
 .bad-text { color: var(--color-danger); font-weight: var(--font-weight-bold); white-space: nowrap; }
+
+/* go(page, { focus }) (main.js): the card a button sent the player to, outlined for a moment */
+.card.focus-flash { animation: focus-flash 1.6s ease-out; }
+@keyframes focus-flash { 0%, 40% { box-shadow: 0 0 0 2px var(--color-accent); } 100% { box-shadow: 0 0 0 2px transparent; } }

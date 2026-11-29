@@ -34,6 +34,8 @@ upscaler = taau
 frame_gen = 0
 
 [upscale]
+; native: the 3D scene is drawn at 100% of the output height, so [dlss] upscaler = taau does no upscaling and runs as
+; native-resolution temporal anti-aliasing (TAA). lock_render_size keeps that size under load (no dynamic resolution drops).
 render_quality = native
 lock_render_size = 1
 

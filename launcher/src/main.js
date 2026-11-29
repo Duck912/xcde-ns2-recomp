@@ -52,7 +52,7 @@ function drawShell() {
 }
 
 /** The gear's panel: a Back button and the three full pages as tabs. */
-async function renderPanel(page) {
+async function renderPanel(page, opts = {}) {
   document.getElementById('tb-center').innerHTML = '';
   view.innerHTML = `<div class="panel-tabs">
       <button class="btn quiet" id="panel-back">${icon('arrow-left')}${esc(t('shell.back'))}</button>
@@ -61,6 +61,13 @@ async function renderPanel(page) {
   view.querySelector('#panel-back').addEventListener('click', () => go('home'));
   view.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
   await PANEL[page].mod.render(view.querySelector('#panel-body'), ctx);
+  // go(page, { focus: id }): scroll to that card and flash it (the home's "Report an issue" opens About on its report card)
+  const target = opts.focus ? view.querySelector(`#${opts.focus}`) : null;
+  if (target) {
+    target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    target.classList.add('focus-flash');
+    setTimeout(() => target.classList.remove('focus-flash'), 1600);
+  }
 }
 
 /** The title bar's Update page: a Back button and the Updates card (pages/about.js, mode 'update'). */
@@ -114,7 +121,7 @@ async function go(page, opts = {}) {
   try {
     if (page === 'saves') await renderSaves();
     else if (page === 'update') await renderUpdate();
-    else if (PANEL[page]) await renderPanel(page);
+    else if (PANEL[page]) await renderPanel(page, opts);
     else await home.render(view, { ...ctx, ...opts });
   } catch (e) {
     view.innerHTML = `<div class="page"><div class="banner danger">${icon('circle-x')}<div>${esc(errText(e))}</div></div></div>`;

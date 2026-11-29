@@ -62,7 +62,7 @@ function renderBuildHome(el, ctx) {
      <div class="links"><button class="btn quiet" id="report">${icon('circle-alert')}${esc(t('home.report'))}</button></div>`,
     t('home.build.sub'));
   el.querySelector('#go-build').addEventListener('click', () => { wizStep = 'files'; ctx.go('home'); });
-  el.querySelector('#report').addEventListener('click', () => ctx.go('about'));   // About opens on the report card
+  el.querySelector('#report').addEventListener('click', () => ctx.go('about', { focus: 'reportcard' }));   // About, on its report card
   refreshIcons();
 }
 
@@ -81,7 +81,7 @@ async function renderReady(el, ctx) {
     el.querySelector('#play').addEventListener('click', () => api('play').catch((e) => toast(errText(e), 'error')));
     el.querySelector('#rebuild').addEventListener('click', () => { wizStep = 'files'; ctx.go('home'); });
     el.querySelector('#folder').addEventListener('click', () => api('open_game_dir').catch((e) => toast(errText(e), 'error')));
-    el.querySelector('#report').addEventListener('click', () => ctx.go('about'));   // About opens on the report card
+    el.querySelector('#report').addEventListener('click', () => ctx.go('about', { focus: 'reportcard' }));   // About, on its report card
     refreshIcons();
   };
   draw();

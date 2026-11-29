@@ -201,8 +201,8 @@ pub fn ensure_play_paths(dir: &Path, p: &Paths) -> Result<(), String> {
         changed = true;
     }
     if new {
-        // Portable baseline: 1080p docked output, built-in TAAU at 100% native render quality with dynamic-res locked,
-        // VSync on, Frame Generation off, 60 fps native step, and logs next to the executable.
+        // Portable baseline: 1080p docked output, native-resolution TAA (built-in taau at 100% render scale, no upscale) with
+        // dynamic-res locked, VSync on, Frame Generation off, 60 fps native step, and logs next to the executable.
         ini.set("log", "path", "nxrt.log");
         ini.set("am", "operation_mode", "docked");
         ini.set("am", "resolution", "1920x1080");

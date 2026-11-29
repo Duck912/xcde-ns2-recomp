@@ -356,3 +356,12 @@
 `xc2`	`cutscene_fps`	`60 (when fps > 60)`	`NXRT_XC2_CUTSCENE_FPS`	`xc2/src/xc2_boot.cpp`	Cutscene frame-rate cap on retail 3.0.1 when `[xc2] fps > 60`: defaults to `60` (`0` disables cutscene capping).
 `nvn`	`auto_prepare`	`true`	`NXRT_NVN_AUTO_PREPARE`	`xc2/src/xc2_boot.cpp`	Automatically precompile paired `programs.bin` shader parts via `prepare_shaders` at launch when `prepare.state` is missing or stale for the active GPU/driver.
 
+`debug`	`server`	empty	`NXRT_DEBUG_SERVER`	`src/gfx/nvn/nvn_debug_tools.cpp`	Optional debug TCP endpoint, for example `127.0.0.1:6546`. Leave off unless needed and bind only to loopback.
+`nvnhle`	`upscaler`	`console`	none	`src/gfx/nvn/nvn_n2den.cpp`	Game upscaler: `console`, `dlss`, `fsr3`, `fsr1` or `off`.
+`nvnhle`	`dlss_model`	`K`	`NXRT_NVNHLE_DLSS_MODEL`	`src/gfx/nvn/nvn_n2den.cpp`	DLSS preset letter, used when DLSS is active.
+`nvnhle`	`window_filter`	`bilinear`	none	`src/gfx/nvn/nvn_n2den.cpp`	Window scaling filter: `bilinear`, `bicubic`, `lanczos`, `fsr`, `sgsr` or `area`.
+`nvnhle`	`vsync`	`mailbox`	none	`src/gfx/nvn/nvn_n2den.cpp`	Window presentation mode: `mailbox`, `fifo` or `immediate`.
+`nvnhle`	`first_start_splash`	`true`	`NXRT_NVNHLE_FIRST_START_SPLASH`	`src/gfx/nvn/nvn_n2den.cpp`	Show the pipeline preparation window if the first start has to pause for compilation.
+`nvnhle`	`fast_mapping_query`	`true`	`NXRT_NVNHLE_FAST_MAPPING_QUERY`	`src/gfx/nvn/nvn_n2den.cpp`	Use the fast host memory mapping query; turn it off for the VirtualQuery fallback.
+`xcde`	`fps`	`60`	`NXRT_XCDE_FPS`	`xc2/src/xc2_boot.cpp`	XC:DE gameplay frame-rate target. 60 keeps the normal limit; choose a higher target in F1 Graphics or set 0 to unlock.
+`xcde`	`cutscene_fps`	`60`	`NXRT_XCDE_CUTSCENE_FPS`	`xc2/src/xc2_boot.cpp`	Movie frame-rate target when running gameplay above 60 or unlocked. Set 0 to disable the movie override.

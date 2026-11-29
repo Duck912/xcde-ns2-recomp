@@ -233,6 +233,24 @@ fn read_launch_env(dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Defaults added since v0.1.2. Older installs keep their launch.env on update, so supply only missing values.
+/// Keep these in sync with GAME_ENV in xcde_setup.py.
+const XCDE_GRAPHICS_DEFAULTS: &[(&str, &str)] = &[
+    ("EDEN_NX2_TRY_TEX_WRITEBACK", "2"),
+    ("EDEN_NX2_NVN_FEEDBACK_REUSE", "100000"),
+    ("EDEN_NX2_NVN_FEEDBACK_REUSE_PROGRAM", "1"),
+    ("EDEN_NX2_NVN_HMMA_DIRECT", "1"),
+    ("EDEN_NX2_NVN_HMMA_INLINE", "1"),
+];
+
+fn apply_xcde_graphics_defaults(command: &mut Command, launch_env: &[(String, String)]) {
+    for &(key, value) in XCDE_GRAPHICS_DEFAULTS {
+        if !launch_env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)) && std::env::var_os(key).is_none() {
+            command.env(key, value);
+        }
+    }
+}
+
 /// Start the package's own xcde.exe: no script, no file outside the install, every path under it.
 pub fn package_command(dir: &Path, exe: &Path) -> Command {
     let logs = dir.join("work").join("logs");
@@ -263,6 +281,7 @@ pub fn package_command(dir: &Path, exe: &Path) -> Command {
     for (k, v) in &launch_env {
         c.env(k, v);
     }
+    apply_xcde_graphics_defaults(&mut c, &launch_env);
     // The runtime reads "nxrt.ini" from the working directory, and the working directory is not something the game
     // controls: without this the file's [system] language and every other setting were silently ignored (measured:
     // the ini said zh-Hans, the log said en-US from the Windows fallback).
@@ -600,6 +619,20 @@ pub fn open_with_shell(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn package_graphics_defaults_preserve_explicit_overrides() {
+        let mut command = std::process::Command::new("xcde.exe");
+        let key = "EDEN_NX2_NVN_FEEDBACK_REUSE";
+        let launch_env = vec![(key.to_lowercase(), "0".to_string())];
+        command.env(key, "0");
+        super::apply_xcde_graphics_defaults(&mut command, &launch_env);
+        let envs: std::collections::HashMap<_, _> = command.get_envs().collect();
+        assert_eq!(envs[std::ffi::OsStr::new(key)], Some(std::ffi::OsStr::new("0")));
+        for &(key, value) in super::XCDE_GRAPHICS_DEFAULTS {
+            if key == "EDEN_NX2_NVN_FEEDBACK_REUSE" || std::env::var_os(key).is_some() { continue; }
+            assert_eq!(envs[std::ffi::OsStr::new(key)], Some(std::ffi::OsStr::new(value)));
+        }
+    }
     use super::*;
 
     #[test]

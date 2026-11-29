@@ -57,6 +57,9 @@ bool start(const StartOptions& opt);        // after nxrt::init, the renderer an
 void stop();                                // saves changed settings, removes the hooks and the input source
 bool overlay_blocks_game();                 // true while the F1 overlay (or on-screen keyboard) wants keyboard/mouse/pad input
 gfx::Overlay* overlay();                    // the F1 overlay, or null (no overlay, play mode not started)
+// The game's name at the top of the F1 settings menu (English; Chinese when known, else the English name is shown in both).
+// Default "Xenoblade Chronicles 2". Any time.
+void set_menu_title(const char* en, const char* zh = nullptr);
 
 // The binding engine's contribution at `now_ns`: Switch buttons plus stick deflection in -1..1. Play mode installs its
 // own input source (PlaySource) that already merges this, but a game whose own source replaces it (xc2_boot's LiveInput

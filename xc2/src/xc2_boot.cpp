@@ -2862,6 +2862,8 @@ int main(int argc, char **argv) {
         if (!std::strcmp(argv[i], "--game") && i + 1 < argc && !std::strcmp(argv[i + 1], "xcde")) game_xcde = true;
     if (const char* g = std::getenv("XC2_GAME"); g && !std::strcmp(g, "xcde")) game_xcde = true;
     if (game_xcde) g_window_title = "Xenoblade Chronicles: Definitive Edition (Switch 2 Edition)";
+    // The F1 menu's title (the runtime's default is Xenoblade Chronicles 2).
+    if (game_xcde) nxrt::play::set_menu_title("Xenoblade Chronicles: Definitive Edition", "异度神剑 终极版");
     if (nvn_n2den && (headless || !nxrt::nvn::n2den::available()))
         die(headless ? "--nvn n2den needs a window" : "this build has no n2den NVN-HLE (configure the runtime with NXRT_N2DEN_DIST)");
     std::unique_ptr<nxrt::gfx::Device> gfx_device;

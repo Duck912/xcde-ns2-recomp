@@ -32,6 +32,11 @@
 #include "nxrt/overlay.h"
 
 namespace nxrt::nvn::n2den {
+namespace debug {   // nvn_debug_tools.cpp
+void on_guest_frame();
+void maybe_start();
+void stop();
+}  // namespace debug
 namespace {
 
 constexpr const char* kTag = "nvn.n2den";
@@ -184,6 +189,7 @@ bool start(const StartDesc& desc, std::string* error) {
     info.host.sleep_guest_ns = SleepNs;
     info.host.map_view = MapView;
     info.host.unmap_view = UnmapView;
+    info.host.on_guest_frame = [](void*) { debug::on_guest_frame(); };
     std::string err;
     ApplyConfiguredSettings();
     if (!N2denNvnhle::Start(info, &err)) {
@@ -197,11 +203,13 @@ bool start(const StartDesc& desc, std::string* error) {
     NXLOG_I(kTag, "NVN-HLE settings: upscaler %s, window scaler %s, vsync %s, DLSS model %s", N2denNvnhle::GetSetting("nvn_upscaler").c_str(),
             N2denNvnhle::GetSetting("scaling_filter").c_str(), N2denNvnhle::GetSetting("use_vsync").c_str(),
             std::getenv("EDEN_NX2_DLSS_PRESET") ? std::getenv("EDEN_NX2_DLSS_PRESET") : "K");
+    debug::maybe_start();
     return true;
 }
 
 void stop() {
     if (!g_active.exchange(false)) return;
+    debug::stop();
     set_proc_resolver(nullptr);
     N2denNvnhle::Stop();
 }

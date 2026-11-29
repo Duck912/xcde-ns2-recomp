@@ -1793,7 +1793,16 @@ void draw_category_tabs(Page& p) {
     }
 }
 
+// The menu's title (set_menu_title, from the game's boot code).
+std::string g_menu_title_en = "Xenoblade Chronicles 2";
+std::string g_menu_title_zh = "异度神剑 2";
+
 }  // namespace
+
+void set_menu_title(const char* en, const char* zh) {
+    if (en && *en) g_menu_title_en = en;
+    g_menu_title_zh = zh ? zh : "";
+}
 
 void draw_settings_page(UiHost& host) {
     static Page page;
@@ -1923,14 +1932,59 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         // Custom sleek top header bar
         ImGui::PushStyleColor(ImGuiCol_Text, kGold);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(tr("异度神剑 2  ·  系统设置", "Xenoblade Chronicles 2  ·  Settings"));
+        {
+            const std::string& name = (g_zh && !g_menu_title_zh.empty()) ? g_menu_title_zh : g_menu_title_en;
+            const std::string title = name + (g_zh ? "  ·  系统设置" : "  ·  Settings");
+            ImGui::TextUnformatted(title.c_str());
+        }
         ImGui::PopStyleColor();
+
+        // Bug report (nvn_debug_tools.cpp), in the header so it is on every page: records player 1's controller with start/end
+        // pictures, the log and the settings into bug-reports beside the game, for a replay from the same point.
+        static std::string s_report;        // the last report's folder, or the last error
+        static bool s_report_ok = true;
+        static double s_report_until = 0;   // the "saved" note shows until then
+        const bool recording = nvn::n2den::bug_recording_active();
+        if (!s_report.empty() && ImGui::GetTime() < s_report_until) {
+            const size_t slash = s_report.find_last_of("\\/");
+            const std::string shown = s_report_ok && slash != std::string::npos ? s_report.substr(slash + 1) : s_report;
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s %s", s_report_ok ? tr("已保存", "Saved") : tr("失败", "Failed"), shown.c_str());
+        }
 
         const float close_w = px(92.0f);
         const float lang_w = px(96.0f);
         const float quit_w = px(104.0f);
+        const float rec_w = px(150.0f);
         const float right_x = ImGui::GetWindowContentRegionMax().x;
-        ImGui::SameLine(std::max(px(260.0f), right_x - close_w - lang_w - quit_w - px(18.0f)));
+        ImGui::SameLine(std::max(px(260.0f), right_x - rec_w - close_w - lang_w - quit_w - px(24.0f)));
+        {
+            char label[64];
+            if (recording)
+                std::snprintf(label, sizeof label, "%s %.0fs##bugrec", tr("停止录制", "Stop REC"),
+                              static_cast<double>(nvn::n2den::bug_recording_frames()) / 60.0);
+            else
+                std::snprintf(label, sizeof label, "%s##bugrec", tr("录制问题报告", "Record bug"));
+            const bool can = nvn::n2den::active();
+            ImGui::PushStyleColor(ImGuiCol_Button, recording ? ImVec4(0.70f, 0.10f, 0.12f, 1.0f) : ImVec4(0.22f, 0.30f, 0.42f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, recording ? ImVec4(0.85f, 0.18f, 0.20f, 1.0f) : ImVec4(0.30f, 0.40f, 0.56f, 1.0f));
+            ImGui::BeginDisabled(!can);
+            if (ImGui::Button(label, ImVec2(rec_w, 0.0f))) {
+                std::string out;
+                s_report_ok = recording ? nvn::n2den::bug_record_stop(out) : nvn::n2den::bug_record_start(out);
+                s_report = (s_report_ok && !recording) ? std::string{} : out;
+                s_report_until = ImGui::GetTime() + 12.0;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", tr("开始后关闭菜单正常游玩，直到问题出现，再回来点击停止。会把手柄输入、开始与结束画面、日志和设置保存到游戏目录的 bug-reports 文件夹，发给开发者即可复现。",
+                                           "Start, close the menu and play until the bug happens, then come back and press Stop. Saves your "
+                                           "controller input, start and end pictures, the log and your settings into the bug-reports folder "
+                                           "beside the game: send that folder so the bug can be replayed."));
+        }
+        const bool rec_foc = ImGui::IsItemFocused();
+        ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.14f, 0.16f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.20f, 0.22f, 1.0f));
         if (ImGui::Button(tr("退出游戏", "Quit game"), ImVec2(quit_w, 0.0f))) ImGui::OpenPopup("##quit_confirm");
@@ -1968,7 +2022,7 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         ImGui::SameLine();
         if (ImGui::Button(tr("关闭 (F1)", "Close (F1)"), ImVec2(close_w, 0.0f))) ov.request_hide();
         const bool close_foc = ImGui::IsItemFocused();
-        bool hdr_foc = quit_foc || lang_foc || close_foc;
+        bool hdr_foc = rec_foc || quit_foc || lang_foc || close_foc;
         if (g_pane.focus_header && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
             focus_widget(quit_id, ImGui::GetCurrentWindow());
             g_pane.focus_header = false;

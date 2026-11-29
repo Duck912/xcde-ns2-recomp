@@ -9,8 +9,9 @@
 // Model (one process-wide state, guarded by one mutex):
 //   * posix time of a clock = host UTC (GetSystemTimePreciseAsFileTime) + that clock's offset. The user and the local clock share the
 //     local offset (on the console the user clock is the local clock); the network and the ephemeral network clock have their own.
-//   * steady clock: ticks since start-up (kernel::system_tick, 19.2 MHz, 1 tick = 625/12 ns) + a fixed epoch of 3600 s + the internal
-//     offset + the test offset (both in ns, TimeSpanType). Seconds are the floor of that sum; the sequence is monotonic.
+//   * steady clock: the raw system tick (kernel::system_tick, counted since the host booted) in ns + the internal offset + the test
+//     offset (both in ns, TimeSpanType), the value the guest's fast path computes from the shared memory. Seconds are the floor of
+//     that sum; the sequence is monotonic.
 //   * every change of an offset rewrites the shared memory, so the guest's fast GetCurrentTime path sees the same values.
 //
 // Time shared memory (0x1000 bytes, offsets as TimeSharedMemory.cs writes them). A block is a u32 index at `off`, `pad` bytes, then two
@@ -51,8 +52,6 @@ namespace nxrt::services {
 namespace {
 
 // ---- constants ----------------------------------------------------------------------------------------------------------------
-constexpr uint64_t kSteadyEpochSeconds = 3600;                          // fixed epoch offset of the steady clock (this runtime's choice)
-constexpr uint64_t kSteadyEpochNs = kSteadyEpochSeconds * 1000000000ull;
 constexpr uint8_t kSourceId[16] = {'n', 'x', 'r', 't', '-', 's', 't', 'e', 'a', 'd', 'y', '-', 'c', 'l', 'k', '1'};   // clock_source_id
 constexpr uint32_t kShmSize = 0x1000;
 constexpr int64_t kRtcEpochUnix = 946684800;                            // 2000-01-01T00:00:00Z in posix seconds (RTC counts from here)
@@ -153,8 +152,12 @@ int64_t host_unix_now() {
 #endif
 }
 
+// The steady clock is the raw system tick (counted since the host booted, like the console's since its boot) plus the
+// offsets. The guest's fast path (time shared memory) computes it from the same raw tick, so the IPC answer and the
+// system clock contexts must too: with "ticks since start-up + 3600 s" here, every guest system clock read was ahead
+// by the host's uptime at start-up minus an hour (seen in XC:DE save times).
 int64_t steady_total_ns(const State& s) {
-    return static_cast<int64_t>(raw_ticks_ns() - s.tick0_ns) + static_cast<int64_t>(kSteadyEpochNs) + s.internal_ns + s.test_ns;
+    return static_cast<int64_t>(raw_ticks_ns()) + s.internal_ns + s.test_ns;
 }
 int64_t steady_secs(const State& s) { return steady_total_ns(s) / 1000000000; }
 
@@ -243,7 +246,7 @@ void write_shm(State& s) {
     const Now n = now_of(s);
 
     SteadyCtx sc{};
-    sc.internal_offset = static_cast<uint64_t>(static_cast<int64_t>(kSteadyEpochNs) + s.internal_ns + s.test_ns);
+    sc.internal_offset = static_cast<uint64_t>(s.internal_ns + s.test_ns);   // see steady_total_ns: no epoch of our own
     std::memcpy(sc.source, kSourceId, 16);
     lifo_write(b, kOffSteady, kPadSteady, &sc, sizeof sc);
 

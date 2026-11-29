@@ -78,6 +78,11 @@ GAME_ENV.update({
     # behind the "Preparing pipelines" splash (driver cache warm, pipelines discarded)
     "EDEN_NX2_NVN_COMPUTE_AT_CREATE": "idle",
     "EDEN_NX2_NVN_PRECOMPILE": "1",
+    # save-file thumbnails: the game renders the 240x180 picture into a small block-linear texture and reads its bytes
+    # in place (no ReadTexels / copy-to-buffer), so NVN-HLE writes small single-level GPU-written block-linear textures
+    # in CPU-readable pools back to guest memory too (default: linear ones only). Without it every save has a black
+    # thumbnail. No measurable cost in the Colony 9 benchmark (2026-11-29).
+    "EDEN_NX2_TRY_TEX_WRITEBACK": "2",
 })
 
 

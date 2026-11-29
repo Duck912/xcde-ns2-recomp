@@ -334,7 +334,7 @@ pub fn start(app: &AppHandle, p: &crate::setup::Paths, launcher_dir: &Path, mini
     // already knows instead of by searching the ancestors of the exe.
     let dir = p.game_dir.clone();
     if package {
-        refresh_runtime_dll(&dir);
+        refresh_runtime_dll(&dir, launcher_dir);
     }
     let script = (!package).then(|| repo.join("tools").join("run").join("play-xcde.cmd"));
     let launcher_dir = launcher_dir.to_path_buf();
@@ -472,9 +472,19 @@ fn fps_env_for_dir(dir: &Path) -> (String, String) {
 /// newer package unzipped over it keeps its old `xc2_rt.dll`, and Set up only writes that copy at the end of its link
 /// step, which an already-built install skips - so a fixed runtime could sit unused while every setting it added
 /// looked broken (measured 2026-11-18, issue #4: the NVIDIA default never took effect).
-fn refresh_runtime_dll(dir: &Path) {
-    let shipped = dir.join("runtime").join("xc2_rt.dll");
+/// The package's runtime\ is in the game folder when the game was set up beside the launcher, and beside the launcher
+/// when the game folder is elsewhere: an update unzipped over the launcher's folder must reach that game too
+/// (measured 2026-11-28: a game folder F:\XCDE kept its 0.1.0 runtime under a 0.1.1 launcher).
+fn refresh_runtime_dll(dir: &Path, launcher_dir: &Path) {
     let live = dir.join("xc2_rt.dll");
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(shipped) = [dir.join("runtime").join("xc2_rt.dll"), launcher_dir.join("runtime").join("xc2_rt.dll")]
+        .into_iter()
+        .filter(|p| p.is_file())
+        .max_by_key(|p| modified(p))
+    else {
+        return;
+    };
     let (Ok(a), Ok(b)) = (std::fs::metadata(&shipped), std::fs::metadata(&live)) else {
         return;
     };
@@ -575,15 +585,48 @@ fn fatal_message(text: &str) -> String {
     body.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The path as Explorer needs it: a folder saved as "F:/XCDE" joined with "work\reports" gives "F:/XCDE\work\reports",
+/// which Explorer does not open (it shows Documents instead), so every / becomes \ on Windows.
+pub fn shell_path(path: &Path) -> PathBuf {
+    if cfg!(windows) { PathBuf::from(path.to_string_lossy().replace('/', "\\")) } else { path.to_path_buf() }
+}
+
 pub fn open_with_shell(path: &Path) -> Result<(), String> {
     let mut c = Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" });
     crate::setup::host_env(&mut c);
-    c.arg(path).spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {}", path.display(), e))
+    let path = shell_path(path);
+    c.arg(&path).spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {}", path.display(), e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_open_with_backslashes() {
+        if cfg!(windows) {
+            assert_eq!(shell_path(&Path::new("F:/XCDE").join("work").join("reports")), PathBuf::from(r"F:\XCDE\work\reports"));
+        }
+    }
+
+    #[test]
+    fn runtime_dll_comes_from_the_launcher_folder_when_the_game_is_elsewhere() {
+        let root = std::env::temp_dir().join(format!("refresh-dll-test-{}", std::process::id()));
+        let (game, launcher) = (root.join("game"), root.join("launcher"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(launcher.join("runtime")).unwrap();
+        std::fs::write(game.join("xc2_rt.dll"), b"old").unwrap();
+        std::thread::sleep(Duration::from_millis(1100));
+        std::fs::write(launcher.join("runtime").join("xc2_rt.dll"), b"new runtime").unwrap();
+        refresh_runtime_dll(&game, &launcher);
+        assert_eq!(std::fs::read(game.join("xc2_rt.dll")).unwrap(), b"new runtime");
+        // an older shipped copy never replaces a newer live one
+        std::thread::sleep(Duration::from_millis(1100));
+        std::fs::write(game.join("xc2_rt.dll"), b"newest").unwrap();
+        refresh_runtime_dll(&game, &launcher);
+        assert_eq!(std::fs::read(game.join("xc2_rt.dll")).unwrap(), b"newest");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_fatal_file_gives_its_explanation() {

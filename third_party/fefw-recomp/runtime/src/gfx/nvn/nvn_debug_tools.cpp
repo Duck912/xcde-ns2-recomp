@@ -636,7 +636,7 @@ const Entry kTools[] = {
     {"record_stop", "Stops the recording and writes it; returns its path, frame count and number of input changes.",
      R"({"type":"object","properties":{}})", t_record_stop},
     {"bug_report", "The F1 menu's bug report: action start records player 1's controller with a start picture; action stop writes the "
-                   "folder (input.nxin, start/end pictures, log, settings, README) under bug-reports beside the executable.",
+                   "folder (input.nxin, start/end pictures, log, settings, README) under work/reports in the game folder (the launcher's About page opens it).",
      R"({"type":"object","properties":{"action":{"type":"string","enum":["start","stop"]}},"required":["action"]})", t_bug_report},
     {"replay", "Plays an input trace (.nxin) on player 1 from the next frame, in the background, replacing the live controller. "
                "Start it from the same point the recording started (same menu, save and settings) or the game drifts. Check with "
@@ -727,7 +727,10 @@ uint64_t bug_recording_frames() {
 bool bug_record_start(std::string& out) {
     std::lock_guard<std::mutex> lk(debug::g_rec_mu);
     if (debug::g_recording.load()) { out = "already recording"; return false; }
-    std::string dir = debug::exe_dir() + "/bug-reports";
+    // work/reports in the game folder: where the launcher's About > reports folder button looks (report.py's zips too)
+    std::string dir = debug::exe_dir() + "/work";
+    ::CreateDirectoryA(dir.c_str(), nullptr);
+    dir += "/reports";
     ::CreateDirectoryA(dir.c_str(), nullptr);
     dir += "/bug-" + debug::stamp();
     if (!::CreateDirectoryA(dir.c_str(), nullptr) && ::GetLastError() != ERROR_ALREADY_EXISTS) { out = "cannot create " + dir; return false; }

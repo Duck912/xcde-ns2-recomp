@@ -46,7 +46,7 @@ using DebugToolFn = bool (*)(void* user, const std::string& params_json, std::st
 void register_debug_tool(const char* name, const char* description, const char* input_schema_json, DebugToolFn fn, void* user);
 
 // Bug report recording (F1 menu, and the debug server's record_stop finishes one): works without the server. Start makes
-// bug-reports/bug-<date>-<time>/ beside the executable, saves start.png and records player 1's controller every guest frame;
+// work/reports/bug-<date>-<time>/ in the game folder (beside the executable), saves start.png and records player 1's controller every guest frame;
 // stop writes input.nxin, end.png, log.txt, nxrt.ini, controls.ini, build.json, info.json and a README. `out` = the folder, or
 // the error message when they return false.
 bool bug_recording_active();

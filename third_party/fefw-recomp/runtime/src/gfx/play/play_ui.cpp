@@ -1940,7 +1940,7 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         ImGui::PopStyleColor();
 
         // Bug report (nvn_debug_tools.cpp), in the header so it is on every page: records player 1's controller with start/end
-        // pictures, the log and the settings into bug-reports beside the game, for a replay from the same point.
+        // pictures, the log and the settings into work/reports in the game folder, for a replay from the same point.
         static std::string s_report;        // the last report's folder, or the last error
         static bool s_report_ok = true;
         static double s_report_until = 0;   // the "saved" note shows until then
@@ -1978,10 +1978,10 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
             ImGui::EndDisabled();
             ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("%s", tr("开始后关闭菜单正常游玩，直到问题出现，再回来点击停止。会把手柄输入、开始与结束画面、日志和设置保存到游戏目录的 bug-reports 文件夹，发给开发者即可复现。",
+                ImGui::SetTooltip("%s", tr("开始后关闭菜单正常游玩，直到问题出现，再回来点击停止。会把手柄输入、开始与结束画面、日志和设置保存到游戏目录的 work/reports 文件夹（启动器的“关于”页可打开），发给开发者即可复现。",
                                            "Start, close the menu and play until the bug happens, then come back and press Stop. Saves your "
-                                           "controller input, start and end pictures, the log and your settings into the bug-reports folder "
-                                           "beside the game: send that folder so the bug can be replayed."));
+                                           "controller input, start and end pictures, the log and your settings into the game folder's "
+                                           "work/reports (the launcher's About page opens it): send that folder so the bug can be replayed."));
         }
         const bool rec_foc = ImGui::IsItemFocused();
         ImGui::SameLine();

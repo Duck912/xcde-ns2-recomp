@@ -83,6 +83,16 @@ GAME_ENV.update({
     # in CPU-readable pools back to guest memory too (default: linear ones only). Without it every save has a black
     # thumbnail. No measurable cost in the Colony 9 benchmark (2026-11-29).
     "EDEN_NX2_TRY_TEX_WRITEBACK": "2",
+    # GPU savings (NVN-HLE 0.5.0+, "Quality" in the 2026-11-29 profile; ~17-19 -> ~10-11 ms of GPU per frame in the field):
+    # - the grass draws read the G-buffer they draw into: one feedback copy per render pass serves every draw of the
+    #   copying fragment program, instead of 4 copies and a pass split per draw (other programs keep exact copies;
+    #   grass over grass blends against the pass's copy, no visible difference found)
+    "EDEN_NX2_NVN_FEEDBACK_REUSE": "100000",
+    "EDEN_NX2_NVN_FEEDBACK_REUSE_PROGRAM": "1",
+    # - the game's 1080p->4K network: tensor-core matrices straight from registers, inlined (3.66 -> 2.44 ms, same
+    #   picture). NVIDIA only: NVN-HLE ignores it on other GPUs.
+    "EDEN_NX2_NVN_HMMA_DIRECT": "1",
+    "EDEN_NX2_NVN_HMMA_INLINE": "1",
 })
 
 

@@ -375,7 +375,13 @@ bool t_status(const Value& p, const DebugCall&, std::string& out) {
                   g_frames.load(), fps, static_cast<uint64_t>(pmc.PrivateUsage >> 20), static_cast<uint64_t>(ms.ullAvailPhys >> 20),
                   builds ? pending : 0, builds ? done : 0, g_pad_on ? "true" : "false", g_recording.load() ? "true" : "false",
                   g_replaying.load() ? "true" : "false", tt::enabled() ? "true" : "false");
-    out = std::string{buf} + quote(log_path()) + ",\"upscaler\":" + quote(N2denNvnhle::GetSetting("nvn_upscaler")) + "}";
+    const N2denNvnhle::PipelineReadiness rd = N2denNvnhle::GetPipelineReadiness();
+    char rbuf[256];
+    std::snprintf(rbuf, sizeof rbuf,
+                  ",\"pipeline_stalls\":%" PRIu64 ",\"pipeline_stall_ms_total\":%" PRIu64 ",\"pipeline_stall_now_ms\":%" PRIu64
+                  ",\"draws_skipped_unbuilt\":%" PRIu64,
+                  rd.stalls, rd.stall_us / 1000, rd.stall_active ? rd.stall_ms : uint64_t{0}, rd.skipped_draws);
+    out = std::string{buf} + quote(log_path()) + ",\"upscaler\":" + quote(N2denNvnhle::GetSetting("nvn_upscaler")) + rbuf + "}";
     return true;
 }
 

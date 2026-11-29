@@ -123,6 +123,7 @@ uint64_t g_kernel_next = kKernelBase;     // guarded by g_kernel_mu
 
 std::mutex g_vm_mu;
 std::map<uint64_t, VmInfo> g_vm;          // start -> block, guarded by g_vm_mu
+std::atomic<uint64_t> g_vm_gen{1};        // vm_generation(): changes with every change of g_vm
 
 // ---- heap (guarded by g_heap_mu) ----
 std::mutex g_heap_mu;
@@ -430,6 +431,7 @@ void shutdown() {
     {
         std::lock_guard vl(g_vm_mu);
         g_vm.clear();
+        g_vm_gen.fetch_add(1, std::memory_order_acq_rel);
     }
     {
         std::lock_guard kl(g_kernel_mu);
@@ -759,6 +761,22 @@ bool heap_commit(uint64_t offset, uint64_t size) {
     const uint64_t end = align_up(offset + size, kPage);
     // The guest's grant is recorded first: from here on a first touch commits the page (heap_fault), and the paths that need real
     // pages commit them themselves (heap_touch_locked). The guest view (g_heap_cls = 3, bit set) is the granted range either way.
+    // heap_decommit leaves host-committed pages PAGE_NOACCESS (class 1) with their real-commit bit set, and
+    // commit_pages_locked skips pages that have that bit: read-write again here, or a regrown page would be
+    // class 3 (and readable to queries) while every access to it faults.
+    for (uint64_t p = start / kPage; p < end / kPage;) {
+        if (!(g_heap_cls[p] == 1 && real_test(p))) {
+            ++p;
+            continue;
+        }
+        uint64_t q = p + 1;
+        while (q < end / kPage && g_heap_cls[q] == 1 && real_test(q)) ++q;
+        DWORD old = 0;
+        if (!VirtualProtect(reinterpret_cast<void*>(kHeapBase + p * kPage), static_cast<SIZE_T>((q - p) * kPage), PAGE_READWRITE, &old))
+            NXLOG_E(kTag, "heap_commit: VirtualProtect [%llx, +%llx) failed, error %lu", static_cast<unsigned long long>(p * kPage),
+                    static_cast<unsigned long long>((q - p) * kPage), static_cast<unsigned long>(GetLastError()));
+        p = q;
+    }
     for (uint64_t p = start / kPage; p < end / kPage; p++) {
         if (!bit_test(p)) {
             bit_set(p);
@@ -835,6 +853,23 @@ int heap_rw_pages(uint64_t addr, uint64_t size) {
 }
 
 uint64_t heap_epoch() { return g_heap_epoch.load(std::memory_order_seq_cst); }
+
+int heap_readable_span(uint64_t addr, uint64_t max_end, uint64_t* end) {
+    // Side-effect free (unlike heap_rw_pages, which commits granted pages first): the pages from addr's that are committed on
+    // the host and readable to the guest (class 2 read-only or 3 read-write), up to max_end. A granted page a lazy heap has
+    // not committed yet counts as not readable, as VirtualQuery would answer.
+    const uint64_t page = addr & ~(kPage - 1);
+    std::lock_guard lk(g_heap_mu);
+    if (!in_heap_view(page, page + kPage)) return -1;
+    const uint64_t limit = std::min<uint64_t>(max_end, kHeapBase + g_heap_size);
+    uint64_t q = (page - kHeapBase) / kPage;
+    const uint64_t q_end = (align_up(limit, kPage) - kHeapBase) / kPage;
+    const auto readable = [](uint64_t i) { return g_heap_cls[i] >= 2 && real_test(i); };
+    if (q >= q_end || !readable(q)) return 0;
+    while (q < q_end && readable(q)) ++q;
+    *end = std::min<uint64_t>(kHeapBase + q * kPage, limit);
+    return 1;
+}
 
 uint64_t heap_committed() {   // what the host is charged, not what the guest was granted
     return g_real_bytes.load(std::memory_order_relaxed);
@@ -967,10 +1002,13 @@ bool heap_offset_of(uint64_t addr, uint64_t* offset) {
 // ---------------------------------------------------------------------------------------------------------------------
 // vm map (svcQueryMemory)
 
+uint64_t vm_generation() { return g_vm_gen.load(std::memory_order_acquire); }
+
 void vm_set(uint64_t addr, uint64_t size, uint32_t state, uint32_t perm) {
     if (size == 0 || addr + size < addr) return;
     const uint64_t end = addr + size;
     std::lock_guard lk(g_vm_mu);
+    g_vm_gen.fetch_add(1, std::memory_order_acq_rel);
     // Cut every block that overlaps [addr, end); the parts outside the new range stay.
     auto it = g_vm.lower_bound(addr);
     if (it != g_vm.begin()) {

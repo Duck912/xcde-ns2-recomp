@@ -455,13 +455,15 @@ void unmap_memory(::Ctx* c) {
             return;
         }
         std::memcpy(reinterpret_cast<void*>(src), reinterpret_cast<const void*>(dst), size);
+        // Marked free (a new vm_generation) BEFORE the host pages go: a cached "mapped" answer for dst (NVN-HLE's query_mapped)
+        // is invalid from here on, not only after the decommit.
+        mem::vm_set(dst, size, mem::kMemFree, 0);
         if (!mem::decommit(dst, size)) NXLOG_E(kTag, "UnmapMemory: decommit(%llx, %llx) failed", U(dst), U(size));
         if (r.src_perm != kPermRW) {   // the copy back needed it writable; the source had less (SetMemoryPermission before the map)
             const mem::Prot back = r.src_perm == 0 ? mem::Prot::None : (r.src_perm == kPermR ? mem::Prot::R : mem::Prot::RW);
             if (back != mem::Prot::RW && !mem::protect(src, size, back)) NXLOG_E(kTag, "UnmapMemory: protect(%llx, %llx) failed", U(src), U(size));
         }
         mem::vm_set(src, size, r.src_state, r.src_perm);
-        mem::vm_set(dst, size, mem::kMemFree, 0);
         if (prefix) {
             r.dst += size;
             r.src += size;

@@ -73,6 +73,11 @@ GAME_ENV.update({
                                       "Chinese,Taiwanese",
     "NXRT_NVN_BACKEND": "n2den",
     "XC2_GAME": "xcde",
+    # pipelines prepared like Kirby's: compute shaders compiled in the background when the game creates them (idle
+    # priority) instead of at their first dispatch, and every stored compute program precompiled before the first frame
+    # behind the "Preparing pipelines" splash (driver cache warm, pipelines discarded)
+    "EDEN_NX2_NVN_COMPUTE_AT_CREATE": "idle",
+    "EDEN_NX2_NVN_PRECOMPILE": "1",
 })
 
 
@@ -89,11 +94,53 @@ def nvnhle_ok(dist):
     return (dist / "lib" / "n2den_nvnhle_bundle.lib").is_file() and (dist / "include" / "nvnhle" / "embed.h").is_file()
 
 
+def nvnhle_version(dist):
+    """The version a release zip stamped in SOURCE.txt ("n2den NVN-HLE library 0.3.0 ..."), or None (a local build)."""
+    try:
+        first = (dist / "SOURCE.txt").read_text(encoding="utf-8", errors="replace").splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    words = first.split()
+    return words[words.index("library") + 1] if "library" in words and words.index("library") + 1 < len(words) else None
+
+
+def nvnhle_current(dist):
+    """True when the library in dist is the one this runtime is built against: the pinned release, or a local build whose
+    embed.h already has the newest API the runtime calls (GetPipelineReadiness). An older cached dist (a worktree that still
+    pointed at 0.1.0) passed the plain file check and then failed to compile."""
+    if not nvnhle_ok(dist):
+        return False
+    version = nvnhle_version(dist)
+    if version is not None:
+        return version == NVNHLE_VERSION
+    try:
+        # the newest call the runtime makes (the first-start splash): an older local build would not compile
+        return "GetPipelineReadiness" in (dist / "include" / "nvnhle" / "embed.h").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def step_nvnhle(r, repo):
     started = r.step("nvnhle")
     dist = nvnhle_dist(repo)
-    if nvnhle_ok(dist):
+    # Kirby's KAR_NVNHLE_DIST too: an explicitly chosen folder is reported, never renamed aside.
+    overridden = any(os.environ.get(v, "") for v in ("XCDE_NVNHLE_DIST", "XC2_NVNHLE_DIST", "KAR_NVNHLE_DIST"))
+    if nvnhle_current(dist):
         return r.end_step("nvnhle", started, True, "NVN-HLE library in %s" % dist)
+    if nvnhle_ok(dist):
+        found = nvnhle_version(dist) or "an older local build"
+        if overridden:
+            return r.end_step("nvnhle", started, False,
+                              "the NVN-HLE library in %s is %s; this runtime needs %s (or a newer local build)"
+                              % (dist, found, NVNHLE_VERSION))
+        # The default folder holds an older library: moved aside (a rename, never a recursive delete: the folder may be
+        # a link into a build tree), then the pinned one is downloaded.
+        aside = dist.with_name("%s.old-%s" % (dist.name, str(found).replace(" ", "-")))
+        r.log("  NVN-HLE in %s is %s, not %s: moved to %s" % (dist, found, NVNHLE_VERSION, aside.name))
+        if not r.dry:
+            if aside.exists():
+                aside = dist.with_name("%s.old-%d" % (dist.name, int(time.time())))
+            os.replace(dist, aside)
     if not NVNHLE_URL:
         return r.end_step("nvnhle", started, False,
                           "no NVN-HLE library release is pinned yet: build it (n2den, target n2den_nvnhle) and set "

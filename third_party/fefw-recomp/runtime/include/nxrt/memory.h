@@ -76,6 +76,9 @@ uint64_t heap_granted();                        // bytes the guest has been gran
 // change of the table, inside the change's ww::OsWriteScope: the write tracker reads it before and after, without holding a region lock.
 int heap_rw_pages(uint64_t addr, uint64_t size);
 uint64_t heap_epoch();
+// The run of heap pages from addr that are committed and guest-readable, without committing anything (heap_rw_pages commits):
+// 1 with *end = where the run stops (at most max_end), 0 when addr's page is not readable, -1 when the page table cannot say.
+int heap_readable_span(uint64_t addr, uint64_t max_end, uint64_t* end);
 // Another view of section pages [offset, offset+size). offset and size must be multiples of kAllocGranularity.
 // `at` == 0 picks a free range in the alias region. Returns the guest(=host) address or 0. The pages must be committed
 // (in the section) before they are touched through any view.
@@ -104,5 +107,6 @@ struct VmInfo {
 };
 void vm_set(uint64_t addr, uint64_t size, uint32_t state, uint32_t perm);   // perm: bit0 R, bit1 W, bit2 X
 VmInfo vm_query(uint64_t addr);                 // the block containing addr, or the free gap around it
+uint64_t vm_generation();                       // changes with every vm_set (a cache of vm_query answers is valid while it stays)
 
 }  // namespace nxrt::mem

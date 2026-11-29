@@ -982,8 +982,14 @@ static bool hold_teardown_counter(uint64_t bank, uint16_t off, uint16_t trigger_
     return false;
 }
 
+// The bank's fields: XC2 3.0.1 (the two 16-bit stage counters and the flags word), or XC:DE 2.0.0's same structure
+// 2296-2298 bytes further in (arm_teardown_cadence_xcde).
+struct TeardownLayout { uint16_t c4182, c4184, flags, size; };
+static TeardownLayout g_teardown_layout{4182, 4184, 4284, 0x10c0};
+
 static void handle_teardown_tick(uint64_t bank, bool is_820200) {
-    if (!bank || !nxrt::mem::is_mapped(bank, 0x10c0)) return;
+    const TeardownLayout L = g_teardown_layout;
+    if (!bank || !nxrt::mem::is_mapped(bank, L.size)) return;
     const int64_t cur_fps = g_teardown_fps.load(std::memory_order_relaxed);
     const int64_t scale = (cur_fps > 60) ? ((cur_fps + 59) / 60) : 1;
 
@@ -998,7 +1004,7 @@ static void handle_teardown_tick(uint64_t bank, bool is_820200) {
     static std::atomic<bool> logged_once{false};
 
     uint32_t flags = 0;
-    std::memcpy(&flags, reinterpret_cast<const void*>(bank + 4284), 4);
+    std::memcpy(&flags, reinterpret_cast<const void*>(bank + L.flags), 4);
     const bool phase4184 = is_820200 && ((flags & 0x40000u) == 0);
     const bool phase4182 = !is_820200 || ((flags & 0x40000u) != 0 && (flags & 0x8000000u) != 0);
     if (!phase4184 && !phase4182) return;
@@ -1015,7 +1021,7 @@ static void handle_teardown_tick(uint64_t bank, bool is_820200) {
     bool held_now = false;
     if (phase4184) {
         uint16_t c4184 = 0;
-        std::memcpy(&c4184, reinterpret_cast<const void*>(bank + 4184), 2);
+        std::memcpy(&c4184, reinterpret_cast<const void*>(bank + L.c4184), 2);
         if (c4184 == 0) {
             if (it != holds.end()) it->h4184_3 = 0;
             return;
@@ -1025,10 +1031,10 @@ static void handle_teardown_tick(uint64_t bank, bool is_820200) {
             holds.push_back({bank, 0, 0, 0});
             it = holds.end() - 1;
         }
-        held_now = hold_teardown_counter(bank, 4184, 3, extra4, it->h4184_3);
+        held_now = hold_teardown_counter(bank, L.c4184, 3, extra4, it->h4184_3);
     } else {
         uint16_t c4182 = 0;
-        std::memcpy(&c4182, reinterpret_cast<const void*>(bank + 4182), 2);
+        std::memcpy(&c4182, reinterpret_cast<const void*>(bank + L.c4182), 2);
         if (c4182 == 0) {
             if (it != holds.end()) {
                 it->h4182_1 = 0;
@@ -1041,13 +1047,13 @@ static void handle_teardown_tick(uint64_t bank, bool is_820200) {
                 holds.push_back({bank, 0, 0, 0});
                 it = holds.end() - 1;
             }
-            held_now = hold_teardown_counter(bank, 4182, 1, extra2, it->h4182_1);
+            held_now = hold_teardown_counter(bank, L.c4182, 1, extra2, it->h4182_1);
         } else if (c4182 == 3) {
             if (it == holds.end()) {
                 holds.push_back({bank, 0, 0, 0});
                 it = holds.end() - 1;
             }
-            held_now = hold_teardown_counter(bank, 4182, 3, extra2, it->h4182_3);
+            held_now = hold_teardown_counter(bank, L.c4182, 3, extra2, it->h4182_3);
             if (!held_now) holds.erase(it);
         }
     }
@@ -1082,6 +1088,25 @@ static void arm_teardown_cadence_301(uint64_t main_base, int64_t fps) {
     if (g_orig_822570) nxrt::fn_register(main_base + 0x822570ull, wrap_teardown_822570);
     if (g_orig_822600) nxrt::fn_register(main_base + 0x822600ull, wrap_teardown_822600);
     NXLOG_I("xc2", "teardown cadence: wrapped indirect dispatch 821b40=%d 822570=%d 822600=%d for >60 fps safety (target %lld fps, scale %lldx)",
+            g_orig_821b40 != nullptr, g_orig_822570 != nullptr, g_orig_822600 != nullptr,
+            static_cast<long long>(fps), static_cast<long long>((fps + 59) / 60));
+}
+
+// XC:DE 2.0.0 has the same resource-bank teardown, frame-counted the same way (main+0x6c2f60 = XC2 0x820200, reached
+// through 0x6c5a00 / 0x6c6520 = XC2 0x821b40 / 0x822570; 0x6c6650 = XC2 0x822600; all three only through the vtable). Above
+// 60 fps its stages finished early and the title scene read a freed tree (crash in main+0x6902c0 at ~35 s at 120 fps,
+// 2026-11-27). The fields are at +6480 / +6482 / +6580 (XC2 +4182 / +4184 / +4284).
+static void arm_teardown_cadence_xcde(uint64_t main_base, int64_t fps) {
+    if (fps <= 60) return;
+    g_teardown_layout = {6480, 6482, 6580, 0x19c0};
+    g_teardown_fps.store(fps, std::memory_order_relaxed);
+    g_orig_821b40 = nxrt::fn_lookup(main_base + 0x6c5a00ull);
+    g_orig_822570 = nxrt::fn_lookup(main_base + 0x6c6520ull);
+    g_orig_822600 = nxrt::fn_lookup(main_base + 0x6c6650ull);
+    if (g_orig_821b40) nxrt::fn_register(main_base + 0x6c5a00ull, wrap_teardown_821b40);
+    if (g_orig_822570) nxrt::fn_register(main_base + 0x6c6520ull, wrap_teardown_822570);
+    if (g_orig_822600) nxrt::fn_register(main_base + 0x6c6650ull, wrap_teardown_822600);
+    NXLOG_I("xcde", "teardown cadence: wrapped 6c5a00=%d 6c6520=%d 6c6650=%d (target %lld fps, scale %lldx)",
             g_orig_821b40 != nullptr, g_orig_822570 != nullptr, g_orig_822600 != nullptr,
             static_cast<long long>(fps), static_cast<long long>((fps + 59) / 60));
 }
@@ -1329,6 +1354,108 @@ static bool xc2_lock_render_size() {
 // [xc2] native_res = 0 (off) | 1 (native 100%, DLSS off) | 2 (DLSS/FSR 1:1 Native AA at [xc2] native_w x native_h)
 // [xc2] native_w / native_h: target 3D render size for native_res=2 (defaults to [am] resolution, fallback 2560x1440)
 // [xc2] res_class  = 0 (auto) | 2 (force mode 5: 2560x1440) | 1 (force mode 1: 3840x2160)
+// ---- XC:DE frame rate ([xcde] fps) ------------------------------------------------------------------------------------------
+// XC:DE (main 2.0.0) caps itself at 60 in renderSyncSys (main+0x979680, XC2 0xb8eaa0): it waits until a real-time timer reaches
+// `period x interval x 0.997`, the period coming from the graphics device's vsync-period virtual (main+0x98ba00, XC2 0xba1320,
+// a constant 1/60). The game step itself is measured real time, not the period: with the cap lifted the in-game clock and the
+// replayed walk keep real time at 120 fps (2026-11-29: 33 in-game minutes in 33.1 s at 120, 17 in 17.1 s at 60). The only
+// other caller of the virtual (lr main+0x979120) is a CPU-load gauge. So the virtual is replaced (fn_register: it is reached
+// only through the vtable) and answers the target frame time. Fades keep their length (467 vs 480 ms); waits that end when
+// per-frame work is done (loading) end sooner at a higher rate. NVN-HLE's display is told the rate (EDEN_NX2_DISPLAY_HZ,
+// nvn_n2den.cpp), or it paces presents at 60 Hz.
+// [xcde] fps: 60 (default, the game as it is: nothing hooked), 90/120/144/165/240..., or 0 = unlocked (no limiter; the GPU and
+// the present mode decide). [xcde] cutscene_fps (default 60 above 60): the rate while a movie plays.
+static std::atomic<float> g_xcde_limiter_step{1.0f / 60.0f};
+
+static void host_vsync_period_xcde(::Ctx *c) {
+    const uint64_t mb = g_fps_main_base;
+    int32_t iv = 1;
+    uint64_t holder = 0;   // the limiter's x21: a pointer at main+0xbe63f0 to the 32-bit vsync interval
+    if (nxrt::mem::is_mapped(mb + 0xbe63f0, 8)) std::memcpy(&holder, reinterpret_cast<const void *>(mb + 0xbe63f0), 8);
+    if (holder && nxrt::mem::is_mapped(holder, 4)) std::memcpy(&iv, reinterpret_cast<const void *>(holder), 4);
+    if (iv <= 0) iv = 2;   // renderSyncSys: interval 0 means 2 x period
+    c->v[0].u64[0] = 0;
+    c->v[0].u64[1] = 0;
+    c->v[0].f[0] = g_xcde_limiter_step.load(std::memory_order_relaxed) / static_cast<float>(iv);
+}
+
+// Above 60 fps the game crashed ~35 s in, leaving the title for the save menu (2026-11-27/29): main+0x6902c0 walks a tree whose
+// root is obj+0x178 = a data blob (obj+0x158) + an offset from the blob's header, and the blob's pages were already freed for
+// the last ~3 frames the object was still updated (obj vt main+0xbba3d8; at 60 the object is gone first). f_710068fd40, the
+// virtual (vtable +0x18, called at main+0x68d9b0) that leads there, is wrapped: a root outside mapped memory skips that
+// object's update for the frame. The check is a VirtualQuery only for objects that have a root (no measurable cost).
+static nxrt::GuestFn g_orig_68fd40 = nullptr;
+static std::atomic<uint64_t> g_xcde_guard_skips{0};
+
+static void wrap_68fd40(::Ctx *c) {
+    const uint64_t obj = c->x[0];
+    if (obj && nxrt::mem::is_mapped(obj, 0x180)) {
+        uint64_t blob = 0, root = 0;
+        std::memcpy(&blob, reinterpret_cast<const void *>(obj + 0x158), 8);
+        std::memcpy(&root, reinterpret_cast<const void *>(obj + 0x178), 8);
+        if (root && (!blob || root < blob || root - blob > (256ull << 20) || !nxrt::mem::is_mapped(root, 0x24))) {
+            const uint64_t k = g_xcde_guard_skips.fetch_add(1, std::memory_order_relaxed);
+            if (k < 3 || (k & (k - 1)) == 0)
+                NXLOG_I("xcde", "frame-rate guard: object 0x%llx's data at 0x%llx is already freed: update skipped (%llu so far)",
+                        static_cast<unsigned long long>(obj), static_cast<unsigned long long>(blob),
+                        static_cast<unsigned long long>(k + 1));
+            return;
+        }
+    }
+    g_orig_68fd40(c);
+}
+
+static void arm_frame_rate_xcde(uint64_t main_base) {
+    nxrt::play::set_frame_rate_section("xcde");
+    const int64_t fps = nxrt::config_get_int("xcde", "fps", 60);
+    if (fps == 60) {
+        NXLOG_I("xcde", "frame rate: 60 fps, the game's own pacing ([xcde] fps)");
+        return;
+    }
+    // The virtual must still be the 1/60 one: movz w8,#0x8889; movk w8,#0x3c88,lsl #16 (another build: leave it alone).
+    const uint64_t fn = main_base + 0x98ba00;
+    uint32_t ins[2] = {};
+    if (!nxrt::mem::is_mapped(fn, 8) || (std::memcpy(ins, reinterpret_cast<const void *>(fn), 8), ins[0] != 0x52911128u || ins[1] != 0x72a79108u)) {
+        NXLOG_W("xcde", "frame rate: main+0x98ba00 is not the vsync-period virtual of main 2.0.0 (%08x %08x): staying at 60 fps", ins[0], ins[1]);
+        return;
+    }
+    const bool unlocked = fps <= 0;
+    const double target = unlocked ? 1.0 / 1000.0 : 1.0 / static_cast<double>((std::max)(fps, int64_t{15}));
+    const int64_t cutscene_fps = nxrt::config_get_int("xcde", "cutscene_fps", 60);
+    g_fps_main_base = main_base;
+    g_xcde_limiter_step.store(static_cast<float>(target), std::memory_order_relaxed);
+    nxrt::fn_register(fn, host_vsync_period_xcde);
+    // XCDE_FPS_GUARD=0 turns the freed-data guard off (diagnostics: the crash comes back).
+    if (const char *g = std::getenv("XCDE_FPS_GUARD"); !(g && *g == '0')) {
+        g_orig_68fd40 = nxrt::fn_lookup(main_base + 0x68fd40ull);
+        if (g_orig_68fd40) nxrt::fn_register(main_base + 0x68fd40ull, wrap_68fd40);
+        else NXLOG_W("xcde", "frame rate: main+0x68fd40 not found: no freed-data guard");
+    }
+    // XCDE_FPS_TEARDOWN=1: XC2's resource-bank teardown cadence port (arm_teardown_cadence_xcde). It did not fix the crash
+    // above and the walk runs without it, so it is off.
+    if (const char *t = std::getenv("XCDE_FPS_TEARDOWN"); t && *t == '1') arm_teardown_cadence_xcde(main_base, unlocked ? 240 : fps);
+    const double vsync_hz = unlocked ? 240.0 : static_cast<double>(fps);
+    nxrt::set_present_interval_hz(vsync_hz);
+    nxrt::services::viapi::set_display_vsync_hz(vsync_hz);
+    NXLOG_I("xcde", "frame rate: hooked the vsync-period virtual at main+0x98ba00 (%s, movies %lld fps)",
+            unlocked ? "unlocked" : (std::to_string(fps) + " fps").c_str(), static_cast<long long>(cutscene_fps));
+    if (cutscene_fps <= 0) return;
+    std::thread([target, cutscene_fps, vsync_hz] {
+        bool in_movie_was = false;
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            const bool in_movie = nxrt::media::is_movie_playing();
+            if (in_movie == in_movie_was) continue;
+            in_movie_was = in_movie;
+            const double hz = in_movie ? static_cast<double>(cutscene_fps) : vsync_hz;
+            nxrt::set_present_interval_hz(hz);
+            nxrt::services::viapi::set_display_vsync_hz(hz);
+            g_xcde_limiter_step.store(static_cast<float>(in_movie ? 1.0 / static_cast<double>(cutscene_fps) : target), std::memory_order_relaxed);
+            NXLOG_I("xcde", "frame rate -> %s", in_movie ? "movie rate" : "gameplay rate");
+        }
+    }).detach();
+}
+
 static void arm_native_res(uint64_t main_base) {
     const Xc2RenderIntent ri = resolve_xc2_render_intent();
     static int64_t g_nat_mode = 0;
@@ -3208,6 +3335,7 @@ int main(int argc, char **argv) {
     // without a re-lift: both site addresses are already in build\sites-main.txt (HANDOVER 19.9, step P3).
     if (game_xcde) {
         NXLOG_I("boot", "game: XC:DE S2E - XC2's main hooks and function replacements are not armed");
+        arm_frame_rate_xcde(main_base);
     } else {
     if (std::getenv("XC2_MODEL_PROBE")) arm_model_probe(main_base);
     arm_frame_rate(main_base);

@@ -216,6 +216,11 @@ void ApplyConfiguredSettings() {
     }
     std::string model = config_get_str("nvnhle", "dlss_model", "K");
     if (!std::getenv("EDEN_NX2_DLSS_PRESET")) _putenv_s("EDEN_NX2_DLSS_PRESET", model == "default" ? "default" : model.substr(0, 1).c_str());
+    // A frame-rate unlock above 60 (XC:DE: [xcde] fps, xc2_boot.cpp arm_frame_rate_xcde): NVN-HLE's display counts present
+    // intervals at that rate (0 = unlocked: a shown frame frees its slot at once), else it paces presents at 60 Hz.
+    // _putenv_s also sets the Windows environment block, which NVN-HLE reads (functions_window.cpp DisplayPeriodNs).
+    const int64_t fps = config_get_int("xcde", "fps", 60);
+    if (!std::getenv("EDEN_NX2_DISPLAY_HZ") && fps != 60) _putenv_s("EDEN_NX2_DISPLAY_HZ", std::to_string(fps <= 0 ? 0 : fps).c_str());
 }
 
 // Frames NVN-HLE has presented (the overlay is drawn into each one): the first-start splash watches their rate. The runtime's

@@ -60,6 +60,9 @@ gfx::Overlay* overlay();                    // the F1 overlay, or null (no overl
 // The game's name at the top of the F1 settings menu (English; Chinese when known, else the English name is shown in both).
 // Default "Xenoblade Chronicles 2". Any time.
 void set_menu_title(const char* en, const char* zh = nullptr);
+// The config section whose `fps` key a game's frame-rate unlock reads ("xcde": [xcde] fps). Set: the Graphics page shows a
+// Frame rate choice (restart) that writes it. Default none (no choice shown). Any time before the menu opens.
+void set_frame_rate_section(const char* section);
 
 // The binding engine's contribution at `now_ns`: Switch buttons plus stick deflection in -1..1. Play mode installs its
 // own input source (PlaySource) that already merges this, but a game whose own source replaces it (xc2_boot's LiveInput

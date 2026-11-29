@@ -41,6 +41,8 @@ namespace nxrt::play {
 namespace {
 
 namespace hid = nxrt::hid;
+// set_frame_rate_section: empty = the game has no frame-rate unlock.
+std::string g_fps_section;
 
 // ---- XC2 Aegis palette --------------------------------------------------------------------------------------------------------------
 const ImVec4 kGold(0.94f, 0.78f, 0.36f, 1.0f);
@@ -1084,6 +1086,28 @@ void tab_graphics_nvnhle() {
                     &up, kUpZh, kUpEn, 4, true)) {
         nvnhle_save("upscaler", kUpKeys[up]);
     }
+    if (!g_fps_section.empty()) {
+        static const char* const kFpsKeys[] = {"60", "90", "120", "144", "165", "240", "0"};
+        static const char* const kFpsZh[] = {"60 fps (Switch 2 原版)", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps", "不限"};
+        static const char* const kFpsEn[] = {"60 fps (as on Switch 2)", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps", "Unlocked"};
+        static int fps = [] {
+            const std::string v = std::to_string(config_get_int(g_fps_section.c_str(), "fps", 60));
+            for (int i = 0; i < 7; ++i)
+                if (v == kFpsKeys[i]) return i;
+            return 0;
+        }();
+        if (card_choice("nh_fps", "帧率", "Frame rate",
+                        "高于 60 时替换游戏的帧率限制器；游戏按实际时间推进，速度不变（视频保持 60）。需要显卡有余量：看 F10 的 GPU 占用。高刷新率显示器请用 Mailbox 或关闭垂直同步。",
+                        "Above 60 the game's frame limiter is replaced; the game keeps real time, so its speed does not change (movies "
+                        "stay at 60). Needs GPU headroom: watch the GPU load on F10. With a high-refresh display use VSync Mailbox or Off.",
+                        &fps, kFpsZh, kFpsEn, 7, true)) {
+            std::string err;
+            if (!config_write(g_fps_section.c_str(), "fps", kFpsKeys[fps], &err))
+                NXLOG_W("play", "cannot save [%s] fps to nxrt.ini: %s", g_fps_section.c_str(), err.c_str());
+            else
+                NXLOG_I("play", "[%s] fps -> %s saved to nxrt.ini", g_fps_section.c_str(), kFpsKeys[fps]);
+        }
+    }
     if (card_choice("nh_model", "DLSS 模型", "DLSS model",
                     "DLSS 使用的 AI 模型。K 是 Transformer 模型，画质最好；J 拖影更少但更闪。",
                     "Which AI model DLSS uses. K is the transformer model and looks best; J ghosts less but flickers more.",
@@ -1798,6 +1822,8 @@ std::string g_menu_title_en = "Xenoblade Chronicles 2";
 std::string g_menu_title_zh = "异度神剑 2";
 
 }  // namespace
+
+void set_frame_rate_section(const char* section) { g_fps_section = section ? section : ""; }
 
 void set_menu_title(const char* en, const char* zh) {
     if (en && *en) g_menu_title_en = en;

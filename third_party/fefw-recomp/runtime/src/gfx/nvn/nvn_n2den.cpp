@@ -267,6 +267,7 @@ std::deque<ReadySample> g_ready;
 // Hidden after the game presented normally; shown again while it is held up by pipelines (the first 10 minutes).
 bool g_hidden = false;
 double g_bad_since = -1;
+double g_good_since = -1;   // presenting since (hides only after a second of it: no flicker between holds)
 std::atomic<bool> g_first{false};                              // first-start mode (no count to show)
 std::chrono::steady_clock::time_point g_first_since;            // set before the splash thread starts
 std::atomic<HWND> g_hwnd{nullptr};
@@ -445,37 +446,34 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             ::DestroyWindow(h);
             return 0;
         }
-        // Held up by pipelines now: over the last 1.5 s fewer than 3 presents, and the replay thread spent 500 ms or more on
-        // pipelines or draws were skipped for unbuilt ones (many short stalls count, not only one long one). Shown again after
-        // 1.5 s of that (a later burst of first-time pipelines).
-        bool held = false;
-        if (rd.holding) {
-            nxrt::diag_progress();   // the game waits at its present on purpose: not a freeze
-            if (g_hidden) g_bad_since = t - 1.5;   // show it at once
-            held = true;
-        }
-        if (!held && g_ready.size() >= 2) {
+        // First start: the splash shows only while the game is paused (the user saw "Preparing pipelines" over a playing
+        // opening film): while NVN-HLE holds the game at its present, or while the game presented fewer than 3 frames in
+        // the last second (before its first frame, or stalled on pipelines). It hides once the game has presented for a second.
+        if (rd.holding) nxrt::diag_progress();   // the game waits at its present on purpose: not a freeze
+        bool presenting = false;
+        if (g_ready.size() >= 2) {
             size_t k = g_ready.size() - 1;
-            while (k > 0 && t - g_ready[k - 1].t <= 1.5) --k;
-            const ReadySample& a = g_ready[k];
-            const ReadySample& b = g_ready.back();
-            held = b.t - a.t >= 1.0 && b.presents - a.presents < 3 &&
-                   (b.stall_us - a.stall_us >= 500000 || b.skipped > a.skipped);
+            while (k > 0 && t - g_ready[k - 1].t <= 1.0) --k;
+            presenting = g_ready.back().t - g_ready[k].t >= 0.5 && g_ready.back().presents - g_ready[k].presents >= 3;
         }
-        if (held) {
+        const bool paused = rd.holding || !presenting;
+        if (paused) {
             if (g_bad_since < 0) g_bad_since = t;
+            g_good_since = -1;
         } else {
             g_bad_since = -1;
+            if (g_good_since < 0) g_good_since = t;
         }
-        if (!g_hidden && ready && !rd.holding) {
+        if (!g_hidden && !paused && t - g_good_since >= 1.0) {
             g_hidden = true;
             ::ShowWindow(h, SW_HIDE);
-            NXLOG_I(kTag, "first start: splash hidden after %.0f s (the game presents normally, %llu pipelines built)", t,
+            NXLOG_I(kTag, "first start: splash hidden after %.0f s (the game presents, %llu pipelines built)", t,
                     static_cast<unsigned long long>(done));
-        } else if (g_hidden && g_bad_since >= 0 && t - g_bad_since >= 1.5) {
+        } else if (g_hidden && paused && (rd.holding || t - g_bad_since >= 0.5)) {
             g_hidden = false;
             ::ShowWindow(h, SW_SHOWNOACTIVATE);
-            NXLOG_I(kTag, "first start: splash shown again after %.0f s (the game waits on pipelines)", t);
+            NXLOG_I(kTag, "first start: splash shown after %.0f s (%s)", t,
+                    rd.holding ? "the game is held while pipelines build" : "the game is not presenting");
         }
         if (t - g_last_t >= 0.03) {
             g_last_t = t;
@@ -566,6 +564,7 @@ void OpenIfFirstStart(const std::string& data_dir, uint64_t program_id) {
     g_ready.clear();
     g_hidden = false;
     g_bad_since = -1;
+    g_good_since = -1;
     g_first.store(true);
     if (!g_open.exchange(true)) {
         g_closing.store(false);

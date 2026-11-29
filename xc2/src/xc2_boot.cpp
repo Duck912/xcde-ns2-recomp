@@ -311,12 +311,17 @@ const ModEntry kModules[] = {
 static ModuleTable module_table() { return ModuleTable{kModules, int(sizeof(kModules) / sizeof(kModules[0]))}; }
 #endif  // XC2_RT_DLL
 
+bool g_show_errors_in_box = false;   // a direct start (direct_start::prepare) has no console to read
+
 [[noreturn]] void die(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    std::vfprintf(stderr, fmt, ap);
-    std::fputc('\n', stderr);
+    char msg[2048];
+    std::vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
+    std::fputs(msg, stderr);
+    std::fputc('\n', stderr);
+    if (g_show_errors_in_box) ::MessageBoxA(nullptr, msg, "The game could not start", MB_OK | MB_ICONERROR);
     nxrt::log_flush();
     std::exit(2);
 }
@@ -2640,11 +2645,167 @@ static bool run_shader_prepare(bool interactive, bool force, const std::string& 
     return !res.cancelled && res.failed == 0;
 }
 
+
+// ---- started without arguments (a double-click on the exe, a shortcut to it) -------------------------------------------
+// The launcher's Play passes --exefs, --link and --log and sets the environment the run needs (launcher play.rs,
+// package_command). Started on its own the exe got none of that and stopped at "--exefs is required". When the exe's
+// folder is a set-up game folder (it holds launch.env), the same setup is done here, so kar.exe / xcde.exe / xc2.exe
+// start the game by themselves. Keep it in step with package_command; it lives in xc2_rt.dll so a DLL update reaches
+// installs without a relink.
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+
+namespace direct_start {
+namespace fs = std::filesystem;
+
+static std::string trim(std::string s) {
+    const char *ws = " \t\r\n";
+    s.erase(0, s.find_first_not_of(ws));
+    const auto e = s.find_last_not_of(ws);
+    s.erase(e == std::string::npos ? 0 : e + 1);
+    return s;
+}
+
+static std::wstring widen(const std::string &s) {
+    if (s.empty()) return L"";
+    const int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+static std::string narrow(const std::wstring &w) {   // for argv: the runtime opens these paths through the ANSI code page
+    if (w.empty()) return "";
+    const int n = ::WideCharToMultiByte(CP_ACP, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<std::size_t>(n), '\0');
+    ::WideCharToMultiByte(CP_ACP, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+static void set_env(const std::string &k, const std::wstring &v) {
+    const std::wstring wk = widen(k);
+    ::_wputenv_s(wk.c_str(), v.c_str());   // this module's C runtime (getenv)
+    ::SetEnvironmentVariableW(wk.c_str(), v.c_str());   // and the process (other modules, child processes)
+}
+
+static std::vector<std::pair<std::string, std::string>> read_launch_env(const fs::path &dir) {
+    std::vector<std::pair<std::string, std::string>> out;
+    std::ifstream f(dir / "launch.env");
+    for (std::string line; std::getline(f, line);) {
+        if (trim(line).rfind('#', 0) == 0) continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        out.emplace_back(trim(line.substr(0, eq)), trim(line.substr(eq + 1)));
+    }
+    return out;
+}
+
+static std::string ini_value(const fs::path &dir, const std::string &section, const std::string &key) {
+    std::ifstream f(dir / "nxrt.ini");
+    std::string cur;
+    for (std::string line; std::getline(f, line);) {
+        line = trim(line);
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+        if (line[0] == '[') { cur = trim(line.substr(1, line.find(']') - 1)); continue; }
+        const auto eq = line.find('=');
+        if (cur == section && eq != std::string::npos && trim(line.substr(0, eq)) == key) return trim(line.substr(eq + 1));
+    }
+    return "";
+}
+
+// Fills `args` with the command line Play would use and returns true, or returns false when this is not a direct start.
+static bool prepare(int argc, char **argv, std::vector<std::string> &args) {
+    for (int i = 1; i < argc; i++)
+        if (!std::strcmp(argv[i], "--exefs") || !std::strcmp(argv[i], "--prepare-shaders")) return false;
+    static wchar_t buf[32768];
+    const DWORD n = ::GetModuleFileNameW(nullptr, buf, 32768);
+    if (n == 0 || n >= 32768) return false;
+    std::error_code ec;
+    const fs::path exe(std::wstring(buf, n));
+    const fs::path dir = exe.parent_path();
+    if (!fs::is_regular_file(dir / "launch.env", ec)) return false;   // not a set-up game folder: the usual usage error
+
+    ::SetCurrentDirectoryW(dir.c_str());   // nxrt.ini and every relative path are read from the working directory
+    const auto launch = read_launch_env(dir);
+    auto set_by_setup = [&](const char *k) {
+        for (const auto &kv : launch)
+            if (kv.first == k) return true;
+        return false;
+    };
+    for (const auto &kv : launch) set_env(kv.first, widen(kv.second));
+    set_env("NXRT_INI", (dir / "nxrt.ini").wstring());
+    if (const std::string lang = ini_value(dir, "system", "language"); !lang.empty()) set_env("NXRT_SYSTEM_LANGUAGE", widen(lang));
+
+    std::string game;
+    for (const auto &kv : launch)
+        if (kv.first == "XC2_GAME") game = kv.second;
+    if (game == "kar") {
+        // Kirby paces itself ([kar] fps); the console present interval stays 60 (launcher KAR_PRESENT_HZ).
+        if (!set_by_setup("NXRT_NVN_PRESENT_INTERVAL_HZ")) set_env("NXRT_NVN_PRESENT_INTERVAL_HZ", L"60");
+    } else {
+        // Xenoblade: [xc2] fps drives the limiter and the present interval (launcher fps_env_for_dir).
+        std::wstring fps = L"60", hz = L"60";
+        const std::string v = ini_value(dir, "xc2", "fps");
+        if (v == "0" || v == "30") {
+            fps = L"0";
+            hz = L"30";
+        } else if (!v.empty()) {
+            const long f = std::strtol(v.c_str(), nullptr, 10);
+            if (f >= 31 && f <= 240) fps = hz = std::to_wstring(f);
+        }
+        set_env("NXRT_XC2_FPS", fps);
+        set_env("NXRT_NVN_PRESENT_INTERVAL_HZ", hz);
+    }
+    if (!set_by_setup("NXRT_FS_ROMFS")) set_env("NXRT_FS_ROMFS", (dir / "romfs").wstring());
+    set_env("NXRT_FS_SAVE_DIR", (dir / "save").wstring());
+    set_env("NXRT_NVN_SHADER_CACHE", (dir / "shader_cache" / "spirv").wstring());
+    set_env("NXRT_NVN_DUMP_MISSING", (dir / "work" / "missing").wstring());
+    if (fs::is_directory(dir / "dlc", ec) && !set_by_setup("NXRT_AOC_DIR")) set_env("NXRT_AOC_DIR", (dir / "dlc").wstring());
+
+    // The preload pack is read before the loose .spv files, so a pack older than a replaced shader would hide it.
+    fs::remove(dir / "shader_cache" / "spirv.preload.pack", ec);
+    // The launcher copies Streamline from upscalers\ into user\ (where NVN-HLE loads it) before a run.
+    const fs::path sl_src = dir / "upscalers" / "streamline", sl_dst = dir / "user" / "streamline";
+    if (fs::is_regular_file(sl_src / "sl.interposer.dll", ec) && !fs::is_regular_file(sl_dst / "sl.interposer.dll", ec)) {
+        fs::create_directories(sl_dst, ec);
+        for (const auto &e : fs::directory_iterator(sl_src, ec))
+            if (e.is_regular_file(ec)) fs::copy_file(e.path(), sl_dst / e.path().filename(), fs::copy_options::overwrite_existing, ec);
+    }
+
+    const fs::path patched = dir / "build" / "exefs-patched";
+    const fs::path exefs = fs::is_regular_file(patched / "m3_state.json", ec) && fs::is_regular_file(patched / "main", ec)
+                               ? patched : dir / "exefs";
+    const fs::path logs = dir / "work" / "logs";
+    fs::create_directories(logs, ec);
+    const std::string log = "play-" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".log";
+    args = {narrow(exe.wstring()), "--exefs", narrow(exefs.wstring()), "--link", "host", "--gfx", "window",
+            "--log", narrow((logs / log).wstring())};
+    for (int i = 1; i < argc; i++) args.emplace_back(argv[i]);   // anything else given (nothing for a double-click)
+
+    // A double-click opens a console of its own for this console-subsystem exe: hide it (a console we share, such as a
+    // command prompt the exe was typed into, stays). die() shows a message box while it is hidden.
+    DWORD procs[2];
+    if (::GetConsoleProcessList(procs, 2) == 1)
+        if (HWND con = ::GetConsoleWindow()) ::ShowWindow(con, SW_HIDE);
+    return true;
+}
+}  // namespace direct_start
+
 #ifdef XC2_RT_DLL
 extern "C" __declspec(dllexport) int xc2_rt_main(int argc, char **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+    std::vector<std::string> direct_args;
+    std::vector<char *> direct_argv;
+    if (direct_start::prepare(argc, argv, direct_args)) {
+        g_show_errors_in_box = true;
+        for (auto &a : direct_args) direct_argv.push_back(a.data());
+        direct_argv.push_back(nullptr);
+        argc = static_cast<int>(direct_args.size());
+        argv = direct_argv.data();
+    }
     std::string exefs;
     std::string link = "host";
     std::string entry_mode = "rtld";
@@ -2668,7 +2829,7 @@ int main(int argc, char **argv) {
         else if (arg("--programs")) programs_file = argv[++i];
         else die("usage: xc2_boot --exefs DIR [--link host|rtld] [--gfx window|headless] [--prepare-shaders] [--log FILE]");
     }
-    if (!prepare_only && exefs.empty()) die("--exefs is required: point it at the ExeFS you dumped from your own copy");
+    if (!prepare_only && exefs.empty()) die("--exefs is required: point it at the ExeFS you dumped from your own copy. To play, start the game from its launcher (press Set up there first).");
     if (!exefs.empty() && exefs.back() == '\\') exefs.pop_back();
 
     // The game boundary: the core facts plus the factory bindings above, so play mode's binding engine has something to

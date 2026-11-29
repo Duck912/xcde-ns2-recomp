@@ -25,6 +25,7 @@
 
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
+#include "nxrt/dispatch.h"
 #include "nxrt/log.h"
 #include "nxrt/symbols.h"
 #include "stackwalk.h"
@@ -144,9 +145,20 @@ std::string frame_name(uint64_t addr, std::unordered_map<uint64_t, std::string>&
             std::snprintf(b, sizeof b, "+0x%llx", static_cast<unsigned long long>(si.sym_offset));
             n += b;
         }
-    } else if (si.module != "?" && !si.module.empty()) {
+    } else if (const uint64_t g = si.module.size() > 4 && si.module.compare(si.module.size() - 4, 4, ".exe") == 0 ? guest_function_of(addr) : 0) {
+        // A lifted game function in an exe without a linker map (a player's install): the dispatch table still knows it.
         char b[32];
-        std::snprintf(b, sizeof b, "!+0x%llx", static_cast<unsigned long long>(si.offset & ~0xfffull));   // 4 KiB buckets: no symbols for other modules
+        std::snprintf(b, sizeof b, "f_%llx", static_cast<unsigned long long>(g));
+        n = b;
+    } else if (si.module != "?" && !si.module.empty()) {
+        // No symbols for other modules: name the frame by its function's start (unwind table) so the offset can be
+        // symbolised later against the module's own map or PDB.
+        DWORD64 base = 0;
+        const RUNTIME_FUNCTION* rf = RtlLookupFunctionEntry(addr, &base, nullptr);
+        // A leaf function has no unwind entry: its exact offset (leaf functions are few, so this stays compact).
+        const uint64_t off = rf ? static_cast<uint64_t>(rf->BeginAddress) : si.offset;
+        char b[40];
+        std::snprintf(b, sizeof b, rf ? "!fn+0x%llx" : "!+0x%llx", static_cast<unsigned long long>(off));
         n = si.module + b;
     } else n = "unknown";
     for (char& c : n)

@@ -36,6 +36,7 @@
 #include "mini_json.h"
 #include "nvnhle/embed.h"
 #include "nxrt/config.h"
+#include "nxrt/diag.h"
 #include "nxrt/input_source.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
@@ -505,8 +506,13 @@ bool t_replay(const Value& p, const DebugCall&, std::string& out) {
     g_replay_frame.store(0);
     g_replay_stop.store(false);
     g_replaying.store(true);
-    g_replay_thread = std::thread([trace, total] {
+    // rate_hz > 0: the trace frame follows real time (elapsed seconds x rate_hz) instead of the presented frames, so a
+    // recording made at 60 fps plays at the same pace at any frame rate (a frame-rate change or a GPU-bound stretch
+    // would otherwise slow it down or speed it up). The game step must follow real time too (it does with a frame-rate hook).
+    const double rate_hz = std::clamp(p.num("rate_hz", 0), 0.0, 1000.0);
+    g_replay_thread = std::thread([trace, total, rate_hz] {
         const uint64_t start = g_frames.load();
+        const auto t_start = std::chrono::steady_clock::now();
         std::string result = "done";
         uint64_t seen = start - 1;
         auto last_change = std::chrono::steady_clock::now();
@@ -515,7 +521,9 @@ bool t_replay(const Value& p, const DebugCall&, std::string& out) {
             if (now != seen) {
                 seen = now;
                 last_change = std::chrono::steady_clock::now();
-                const uint64_t f = now - start;
+                const uint64_t f = rate_hz > 0
+                    ? static_cast<uint64_t>(std::chrono::duration<double>(last_change - t_start).count() * rate_hz)
+                    : now - start;
                 g_replay_frame.store(f);
                 if (f >= total) break;
                 const tt::PadFrame pf = trace->at(f);
@@ -612,6 +620,15 @@ bool t_write_memory(const Value& p, const DebugCall&, std::string& out) {
     return true;
 }
 
+bool t_prof_label(const Value& p, const DebugCall&, std::string& out) {
+    // The sampling profiler ([prof] sample_hz) files every later sample under this label (first field of each folded stack).
+    const std::string label = p.str("label");
+    prof_sampler_label(label.c_str());
+    NXLOG_I(kTag, "profiler label: %s", label.c_str());
+    out = "{\"label\":" + quote(label) + "}";
+    return true;
+}
+
 #define STEP_PROPS                                                                                                                    \
     "\"buttons\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"A\",\"B\",\"X\",\"Y\",\"L\",\"R\",\"ZL\",\"ZR\",\"Plus\","    \
     "\"Minus\",\"Up\",\"Down\",\"Left\",\"Right\",\"StickL\",\"StickR\"]}},"                                                              \
@@ -647,13 +664,16 @@ const Entry kTools[] = {
     {"replay", "Plays an input trace (.nxin) on player 1 from the next frame, in the background, replacing the live controller. "
                "Start it from the same point the recording started (same menu, save and settings) or the game drifts. Check with "
                "replay_status; screenshot and status work meanwhile.",
-     R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})", t_replay},
+     R"({"type":"object","properties":{"path":{"type":"string"},"rate_hz":{"type":"number","description":"0 (default): one trace frame per presented frame. >0: the trace frame follows real time at this rate (60 plays a 60 fps recording at the same pace at any frame rate)."}},"required":["path"]})", t_replay},
     {"replay_status", "Whether a replay runs, its frame of the total and how the last one ended.", R"({"type":"object","properties":{}})",
      t_replay_status},
     {"replay_stop", "Stops a running replay and releases the controller.", R"({"type":"object","properties":{}})", t_replay_stop},
     {"read_memory", "Reads guest memory (guest address = host address; main is usually at 0x7100000000). 'as': hex (default), u32, u64 or f32. At most 64 KB.",
      R"({"type":"object","properties":{"address":{"type":"string","description":"0x... or a number"},"size":{"type":"integer","minimum":1,"maximum":65536},"as":{"type":"string","enum":["hex","u32","u64","f32"]}},"required":["address"]})",
      t_read_memory},
+    {"prof_label", "Labels the sampling profiler's following samples (start the game with NXRT_PROF_SAMPLE_HZ, e.g. 200, and NXRT_PROF_SAMPLE_OUT): "
+                   "each folded stack starts with the label, so a walk can be told from the boot.",
+     R"({"type":"object","properties":{"label":{"type":"string"}},"required":["label"]})", t_prof_label},
     {"write_memory", "Writes hex bytes into writable guest memory (at most 4096 bytes). Changes the running game: use with care.",
      R"({"type":"object","properties":{"address":{"type":"string"},"hex":{"type":"string"}},"required":["address","hex"]})",
      t_write_memory},

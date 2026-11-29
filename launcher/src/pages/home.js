@@ -58,9 +58,11 @@ export async function render(el, ctx) {
 // ---- home ----------------------------------------------------------------------------------------------------------
 function renderBuildHome(el, ctx) {
   el.innerHTML = hero(t('home.build.title'), t('home.build.text'),
-    `<button class="btn primary big" id="go-build">${icon('hammer')}${esc(t('home.build.button'))}</button>`,
+    `<button class="btn primary big" id="go-build">${icon('hammer')}${esc(t('home.build.button'))}</button>
+     <div class="links"><button class="btn quiet" id="report">${icon('circle-alert')}${esc(t('home.report'))}</button></div>`,
     t('home.build.sub'));
   el.querySelector('#go-build').addEventListener('click', () => { wizStep = 'files'; ctx.go('home'); });
+  el.querySelector('#report').addEventListener('click', () => ctx.go('about'));   // About opens on the report card
   refreshIcons();
 }
 
@@ -74,10 +76,12 @@ async function renderReady(el, ctx) {
        <div class="links">
          <button class="btn quiet" id="rebuild">${icon('refresh-cw')}${esc(t('home.ready.rebuild'))}</button>
          <button class="btn quiet" id="folder">${icon('folder-open')}${esc(t('home.ready.folder'))}</button>
+         <button class="btn quiet" id="report">${icon('circle-alert')}${esc(t('home.report'))}</button>
        </div>`);
     el.querySelector('#play').addEventListener('click', () => api('play').catch((e) => toast(errText(e), 'error')));
     el.querySelector('#rebuild').addEventListener('click', () => { wizStep = 'files'; ctx.go('home'); });
     el.querySelector('#folder').addEventListener('click', () => api('open_game_dir').catch((e) => toast(errText(e), 'error')));
+    el.querySelector('#report').addEventListener('click', () => ctx.go('about'));   // About opens on the report card
     refreshIcons();
   };
   draw();

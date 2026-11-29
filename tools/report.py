@@ -5,6 +5,7 @@ r"""Run the game once with every diagnostic on and pack what it said into one zi
     tools\python\python.exe tools\report.py                  run, window, diagnostics on
     tools\python\python.exe tools\report.py --headless --seconds 30
     tools\python\python.exe tools\report.py --from-log work\logs\play-....log
+    ... report.py --root <game folder> --exe <game>.exe -- <the game's own arguments>     (what the launcher runs)
 
 A bug report about rendering is worth nothing as prose: the facts that decide a diagnosis are the validation
 layer's VUIDs, the capability lines the driver reports, whether the device was lost, and the frame times. This
@@ -22,7 +23,12 @@ import sys
 import time
 import zipfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # <install>\tools\report.py -> <install>
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # <install>\tools\report.py -> <install>; --root overrides
+
+# The game executable each recomp builds. The script is shared by Kirby Air Riders (kar.exe), Xenoblade Chronicles
+# Definitive Edition (xcde.exe) and Xenoblade Chronicles 2 (xc2.exe; xc2_boot.exe in a checkout). Looking only for
+# xc2_boot.exe made every report on a Kirby or XCDE package stop at "no game executable".
+EXE_NAMES = ("kar.exe", "xcde.exe", "xc2.exe", "xc2_boot.exe")
 
 VUID_RE = re.compile(r"(VUID-[A-Za-z0-9_-]+|Undefined-Value-[A-Za-z]+)")
 
@@ -57,9 +63,33 @@ def ini_language():
     return ""
 
 
+def find_exe(args):
+    if args.exe:
+        return args.exe
+    for name in EXE_NAMES:
+        cand = os.path.join(ROOT, name)
+        if os.path.isfile(cand):
+            return cand
+    return os.path.join(ROOT, EXE_NAMES[0])
+
+
+def game_argv(exe, game_args, log, headless):
+    """The command line of the run. The launcher passes the exact arguments its Play button uses after "--" (the patched
+    exefs, --link host, ...); only the log and the window mode are this script's. Without them, the plain defaults."""
+    if not game_args:
+        return [exe, "--exefs", os.path.join(ROOT, "exefs"), "--gfx", "headless" if headless else "window", "--log", log]
+    out, i = [exe], 0
+    while i < len(game_args):
+        if game_args[i] in ("--log", "--gfx") and i + 1 < len(game_args):
+            i += 2
+            continue
+        out.append(game_args[i])
+        i += 1
+    return out + ["--gfx", "headless" if headless else "window", "--log", log]
+
+
 def run_game(args):
-    exe = args.exe or os.path.join(ROOT, "xc2_boot.exe")
-    exefs = os.path.join(ROOT, "exefs")
+    exe = find_exe(args)
     if not os.path.isfile(exe):
         sys.exit("no game executable at %s (run Set up first)" % exe)
     log_dir = os.path.join(ROOT, "work", "logs")
@@ -69,7 +99,8 @@ def run_game(args):
     os.makedirs(os.path.dirname(csv), exist_ok=True)
 
     env = dict(os.environ)
-    env.update(read_env(os.path.join(ROOT, "launch.env")))
+    if not args.game_args:   # the launcher already put launch.env and its own settings into this environment
+        env.update(read_env(os.path.join(ROOT, "launch.env")))
     env["NXRT_GFX_VALIDATION"] = "1"
     env["NXRT_NVN_DS_DEBUG"] = "1"
     env["NXRT_NVN_FS_DEBUG"] = "1"
@@ -80,7 +111,7 @@ def run_game(args):
     os.makedirs(os.path.dirname(os.path.join(ROOT, "nxrt.log")), exist_ok=True)
     env["NXRT_INI"] = os.path.join(ROOT, "nxrt.ini")
     t0 = time.time()
-    argv = [exe, "--exefs", exefs, "--gfx", "headless" if args.headless else "window", "--log", log]
+    argv = game_argv(exe, args.game_args, log, args.headless)
     print("running: %s" % " ".join(argv))
     print("close the game when you have seen enough; this packages the run afterwards.")
     p = subprocess.Popen(argv, cwd=ROOT, env=env)
@@ -143,9 +174,19 @@ def main():
     ap.add_argument("--seconds", type=int, default=0, help="stop the game this many seconds after it starts")
     ap.add_argument("--stall", type=int, default=60, help="stop when the log has not grown for this many seconds (a frozen game)")
     ap.add_argument("--from-log", default="", help="package this log instead of running the game")
-    ap.add_argument("--exe", default="", help="the game executable (default: <install>\\xc2_boot.exe)")
+    ap.add_argument("--exe", default="", help="the game executable (default: the first of %s in the game folder)" % ", ".join(EXE_NAMES))
+    ap.add_argument("--root", default="", help="the game folder (default: the folder above tools)")
     ap.add_argument("--no-zip", action="store_true")
-    args = ap.parse_args()
+    argv = sys.argv[1:]
+    game_args = []
+    if "--" in argv:   # everything after "--" is the game's own command line, from the launcher
+        cut = argv.index("--")
+        argv, game_args = argv[:cut], argv[cut + 1:]
+    args = ap.parse_args(argv)
+    args.game_args = game_args
+    global ROOT
+    if args.root:
+        ROOT = os.path.abspath(args.root)
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = os.path.join(ROOT, "work", "reports", "report-%s" % stamp)
@@ -162,7 +203,7 @@ def main():
         alt = newest_log(started)
         if not alt:
             sys.exit("the run wrote no log at all")
-        print("the game wrote its log to %s (a packaged xc2_boot.exe ignores --log): packaging that" % alt)
+        print("the game wrote its log to %s (a packaged game exe ignores --log): packaging that" % alt)
         log = alt
     with open(log, encoding="utf-8", errors="ignore") as f:
         lines = [l.rstrip("\n") for l in f]
@@ -191,7 +232,7 @@ def main():
 
     # 4. what was running
     env_lines = []
-    exe = args.exe or os.path.join(ROOT, "xc2_boot.exe")
+    exe = find_exe(args)
     if os.path.isfile(exe):
         st = os.stat(exe)
         env_lines.append("exe        %s  %.1f MB  %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
@@ -220,7 +261,8 @@ def main():
     if exe_dir and exe_dir != ROOT:
         dump_dirs.append(exe_dir)
     ref_time = os.path.getmtime(log) if os.path.isfile(log) else started
-    for dname in ("xc2_boot_freeze.txt", "xc2_boot_crash.txt", "xc2_boot_devicelost.txt"):
+    stem = os.path.splitext(os.path.basename(exe))[0]   # the runtime names them <exe name>_freeze.txt and so on
+    for dname in [stem + suf for suf in ("_freeze.txt", "_crash.txt", "_devicelost.txt")]:
         for d in dump_dirs:
             cand = os.path.join(d, dname)
             if not os.path.isfile(cand):
@@ -238,7 +280,7 @@ features.txt       the capability lines the driver reported
 device-lost.txt    anything that says the device went away (empty is good)
 environment.txt    the exe, the ini, the shader cache, the toolchain
 frame-times.csv    one line per presented frame (only with --headless)
-xc2_boot_*.txt     freeze / crash / device-lost dumps from the run (when generated)
+<exe>_*.txt        freeze / crash / device-lost dumps from the run (when generated)
 
 Attach the zip to the issue as-is. Nothing here is game data: it is the log, the settings and the timing.
 """ % stamp

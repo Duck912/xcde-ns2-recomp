@@ -22,6 +22,7 @@ export const zh = {
     'home.ready.running': '运行中',
     'home.ready.rebuild': '重新构建',
     'home.ready.folder': '游戏文件夹',
+    'home.report': '报告问题',
     'wiz.step.files': '游戏文件',
     'wiz.step.options': '选项',
     'wiz.step.build': '构建',

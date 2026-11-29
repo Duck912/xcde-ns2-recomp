@@ -902,24 +902,42 @@ fn open_setup_log(app: AppHandle) -> Result<(), String> {
 
 /// Starts tools/report.py, which plays the game once with the diagnostics on and packs work/reports/report-<stamp>.zip when
 /// the window closes. The player does not have to find a log or copy lines out of it: the zip is the whole report.
+/// In a package the script gets the game folder, the exe and the exact command line and environment the Play button uses
+/// (play::package_command), so the report run is the run the player sees. Before, it guessed <tools>\..Â_boot.exe,
+/// and the package scripts of the single-game releases did not ship report.py at all.
 #[tauri::command]
 fn start_report(app: AppHandle) -> Result<String, String> {
     let cfg = load_config(&app);
     let repo = need_repo(&cfg)?;
     let dir = game_dir_of(&cfg, &repo);
-    let (py, script) = if let Some(tools) = package_tools() {
+    let package = package_tools();
+    let (py, script) = if let Some(tools) = &package {
         (tools.join("python").join("python.exe"), tools.join("report.py"))
     } else {
         let py = std::env::var_os("XC2_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("python"));
         (py, repo.join("tools").join("report.py"))
     };
     if !script.is_file() {
-        return Err("tools/report.py is not in this folder.".into());
+        return Err(format!("{} is missing. Download the release again and unpack all of it over this folder.", script.display()));
+    }
+    let exe = if package.is_some() { dir.join("xcde.exe") } else { setup::exe_path(&repo) };
+    if !exe.is_file() {
+        return Err("The game is not built yet: press Set up first, then record the report.".into());
     }
     let reports = dir.join("work").join("reports");
     fs::create_dir_all(&reports).map_err(|e| e.to_string())?;
     let mut c = std::process::Command::new(&py);
-    c.arg(&script).current_dir(&dir);
+    c.arg(&script).arg("--root").arg(&dir).arg("--exe").arg(&exe);
+    if package.is_some() {
+        let game = play::package_command(&dir, &exe);
+        c.arg("--").args(game.get_args());
+        for (k, v) in game.get_envs() {
+            if let Some(v) = v {
+                c.env(k, v);
+            }
+        }
+    }
+    c.current_dir(&dir);
     setup::host_env(&mut c);
     c.spawn().map_err(|e| format!("cannot start {}: {e}", py.display()))?;
     Ok(reports.to_string_lossy().to_string())

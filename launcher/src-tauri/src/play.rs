@@ -234,7 +234,7 @@ fn read_launch_env(dir: &Path) -> Vec<(String, String)> {
 }
 
 /// Start the package's own xcde.exe: no script, no file outside the install, every path under it.
-fn package_command(dir: &Path, exe: &Path) -> Command {
+pub fn package_command(dir: &Path, exe: &Path) -> Command {
     let logs = dir.join("work").join("logs");
     let _ = std::fs::create_dir_all(&logs);
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

@@ -23,6 +23,7 @@ export const en = {
     'home.ready.running': 'Running',
     'home.ready.rebuild': 'Rebuild',
     'home.ready.folder': 'Game folder',
+    'home.report': 'Report an issue',
     'wiz.step.files': 'Game files',
     'wiz.step.options': 'Options',
     'wiz.step.build': 'Build',

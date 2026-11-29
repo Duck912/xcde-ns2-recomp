@@ -79,6 +79,7 @@ Put 'xcde\xcde.ico'                    # the exe's icon (the package link embeds
 Put 'xcde\supported_builds.txt'        # the launcher's dump check
 Put 'xc2\src\xc2_stub.cpp'
 Put 'xc2\src\xc2_modules.h'
+Put 'tools\report.py'                # About > Record a report (run with the bundled Python)
 CopyTree (Join-Path $root 'third_party\nxrecomp\recomp\include') (Join-Path $Out 'third_party\nxrecomp\recomp\include')
 Say 'engine        xcde_setup.py + xc2_setup.py, nup_extract.py, site lists, the exe stub, the recompiler headers'
 

@@ -5,51 +5,35 @@ body:
   - type: markdown
     attributes:
       value: |
-        **If you are on an older build, update first.** Releases before **0.2.5** have known issues already fixed
-        (including `v0.2.3` dynamic-resolution / render-scale regressions, `#54` 3D stencil sampling, and cutscene sync hitches).
-        Use **About → Check now** in `xc2-launcher.exe` or grab the latest build:
-        <https://github.com/weile10000/xc2-ns2-recomp/releases/latest>
+        **Update first.** Press the update button (the arrow at the top of `xcde-launcher.exe`) or get the latest release:
+        <https://github.com/Duck912/xcde-ns2-recomp/releases/latest>
 
-        **请先确认版本是 0.2.5 或更新。** `0.2.5` 包含此前动态分辨率与渲染缩放回归、3D 斜向黑纹与过场卡顿修复，建议先通过启动器 **关于 → 检查更新** 升级再测。
-
-        Three things and you are done - the log below carries the rest.
-
-        The report zip is the important one: it holds the frame times, what grew during a slow frame, and whether a
-        cutscene had just ended. Without it a stutter report can only be guessed at.
-  - type: dropdown
-    id: os
-    attributes:
-      label: Operating System
-      description: Native Windows 11 x64 is the primary target covered by release testing. Windows 10 x64 and Linux / SteamOS (Proton / Wine) receive best-effort compatibility without guaranteed full regression support — community PRs and forks are welcome.
-      options:
-        - "Windows 11 x64 (primary target)"
-        - "Windows 10 x64 (best-effort compatibility)"
-        - "Linux / SteamOS / Proton / Wine (best-effort compatibility)"
-        - "Other (community / fork)"
-    validations:
-      required: true
+        **请先更新到最新版**（启动器右上角的更新按钮）。
   - type: input
     id: where
     attributes:
       label: Where in the game
-      description: Chapter and area, plus what you were doing. "Chapter 1, the field after the first camp, walking" is enough.
-      placeholder: Chapter 1, field after the first camp, walking around
+      description: The place and what you were doing.
+      placeholder: "Chapter 2, Tephra Cave, walking"
     validations:
       required: true
-  - type: input
+  - type: textarea
     id: report
     attributes:
       label: Report zip
       description: |
-        Open a command prompt in the folder you unzipped and run:
+        **Attach the report zip from the launcher here: drag the file into this box.**
 
-        ```
-        tools\python\python.exe tools\report.py
-        ```
+        1. On the launcher's home screen press **Report an issue**.
+        2. Press **Record a report**. The game starts with the diagnostics on.
+        3. Play until it goes slow, keep going for a few seconds of the slow part, then close the game window.
+        4. Press **Open the reports folder** and drag the newest `report-<time>.zip` into this box.
 
-        Play until it goes slow, keep going for a few seconds of the slow part, then close the game. It writes
-        `work\reports\report-<stamp>.zip` - attach that file. Nothing in it is game data.
-      placeholder: report-20261124-120000.zip
+        The zip holds the log, your settings and the frame times. Nothing in it is game data.
+        If Set up fails and the game never starts, attach `setup.log` from the game folder instead.
+
+        在启动器主页点 **报告问题** → **Record a report**，复现问题后关闭游戏窗口，再点 **Open the reports folder**，把最新的 `report-<time>.zip` 拖进这个框。
+      placeholder: Drag report-20261128-120000.zip here
     validations:
       required: true
   - type: dropdown
@@ -58,24 +42,27 @@ body:
       label: What it does
       options:
         - It recovers by itself after a while
-        - It stays slow until I reload
+        - It stays slow until I restart
         - Only the first time I come here
         - Every time
     validations:
       required: true
-  - type: input
-    id: build
+  - type: dropdown
+    id: os
     attributes:
-      label: Build (optional)
-      description: The report zip already says it; fill this in if you know it.
-      placeholder: 0.2.5
+      label: Operating System
+      options:
+        - "Windows 11 x64"
+        - "Windows 10 x64"
+        - "Linux / SteamOS (Proton / Wine)"
+        - "Other"
+    validations:
+      required: true
   - type: textarea
     id: notes
     attributes:
       label: Anything else (optional)
-      description: |
-        What you saw, the upscaler and "Lock render resolution" if you changed them, and whether the game had just
-        played a cutscene when it started. A screenshot is welcome here.
+      description: Upscaler and render scale if you changed them, and whether a cutscene had just played.
   - type: checkboxes
     id: confirm
     attributes:
